@@ -1,4 +1,3 @@
-
 name: Build Stellarium Web Engine
 
 on:
@@ -29,29 +28,67 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install SCons==4.4.0
 
-      - name: Install Emscripten
+      - name: Install Emscripten 2.0.11
         run: |
           git clone https://github.com/emscripten-core/emsdk.git
-          cd emsdk
-          ./emsdk install 2.0.11
-          ./emsdk activate 2.0.11
+          ./emsdk/emsdk install 2.0.11
+          ./emsdk/emsdk activate 2.0.11
+
+      # The previous workflow checked $EMSCRIPTEN_TOOL_PATH here and always
+      # failed. That variable is NOT exported by emsdk_env.sh. It is injected
+      # by Emscripten's own `emscons` wrapper into the subprocess environment,
+      # which is exactly what the official Makefile `js` target uses:
+      #     emscons scons -j8 mode=release
+      # So we verify `emscons` instead and let the official entry point run.
+      - name: Verify Emscripten toolchain
+        shell: bash
+        run: |
+          source emsdk/emsdk_env.sh
+          echo "EMSDK=$EMSDK"
+          echo "EMSDK_NODE=$EMSDK_NODE"
+          emcc --version
+
+          if ! command -v emscons >/dev/null 2>&1; then
+            echo "emscons not found on PATH; emsdk activation may have failed"
+            exit 1
+          fi
+          echo "emscons=$(command -v emscons)"
+
+          # Confirm the SCons tool directory that emscons resolves really
+          # contains emscripten.py, without hardcoding a guessed path.
+          EMSCRIPTEN_TOOL_PATH="$(python3 - <<'PY'
+          import os, sys
+          sys.path.insert(0, os.path.join(os.environ['EMSDK'], 'upstream', 'emscripten'))
+          from tools import shared
+          print(os.path.join(shared.path_from_root('tools'), 'scons',
+                             'site_scons', 'site_tools', 'emscripten'))
+          PY
+          )"
+          echo "Derived EMSCRIPTEN_TOOL_PATH=$EMSCRIPTEN_TOOL_PATH"
+          test -f "$EMSCRIPTEN_TOOL_PATH/emscripten.py"
+          echo "EMSCRIPTEN_TOOL_PATH=$EMSCRIPTEN_TOOL_PATH" >> "$GITHUB_ENV"
 
       - name: Build engine
         shell: bash
         run: |
           source emsdk/emsdk_env.sh
+          make js
 
-          echo "Emscripten environment:"
-          emcc --version
+      - name: Verify build artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh build/stellarium-web-engine.js build/stellarium-web-engine.wasm
+          test -s build/stellarium-web-engine.js
+          test -s build/stellarium-web-engine.wasm
 
-          echo "EMSCRIPTEN_TOOL_PATH=$EMSCRIPTEN_TOOL_PATH"
-
-          if [ -z "$EMSCRIPTEN_TOOL_PATH" ]; then
-            echo "Missing EMSCRIPTEN_TOOL_PATH"
+          # WebAssembly magic number: 00 61 73 6d
+          magic="$(od -An -tx1 -N4 build/stellarium-web-engine.wasm | tr -d ' \n')"
+          echo "wasm magic: $magic"
+          if [ "$magic" != "0061736d" ]; then
+            echo "Invalid WebAssembly magic number"
             exit 1
           fi
-
-          make js
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -60,7 +97,5 @@ jobs:
           path: |
             build/stellarium-web-engine.js
             build/stellarium-web-engine.wasm
-            html/static/js/stellarium-web-engine.js
-            html/static/js/stellarium-web-engine.wasm
           if-no-files-found: error
           retention-days: 14
