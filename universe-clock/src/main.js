@@ -3,7 +3,8 @@
 
 import {
   universeState as S, subscribe, emit, currentDate,
-  setLive, setExplore, shiftTime, setObserver, setView, setDisplay
+  setLive, setExplore, shiftTime, setObserver, setView, setDisplay,
+  loadPersistedObserver, restoreObserver
 } from './state.js';
 import { StellariumAdapter } from './stellarium-adapter.js';
 import { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear, engineStatus } from './astronomy.js';
@@ -212,7 +213,10 @@ function renderYinYangCurve(d) {
 }
 
 // ---------- 主渲染 ----------
-function render(reason) {
+// 注意：emit() 调用订阅者时传入 (universeState, reason) 两个参数，
+// 第一个形参必须占位接收 state，第二个才是触发原因；早期版本只写了一个形参，
+// 导致 reason 实为 state 对象、所有 reason 判断恒为 false（天气从不自动更新）。
+function render(_state, reason) {
   const d = currentDate();
   const isLive = S.time.mode === 'live';
   const hasPlace = S.observer.lat != null;
@@ -326,7 +330,10 @@ function render(reason) {
 
   // 同步引擎（内部自行检查 ready）
   adapter.sync(S, d);
-  if (reason === 'observer' || reason === 'time:live' || reason === 'time:explore' || reason === 'ui:weather') {
+  // 任何时间/地点变化都要重新评估天气：探索模式必须立即清空，绝不能把当前
+  // 天气留在界面冒充历史/未来实测（任务书 6.2 / 1.2）。
+  if (reason === 'observer' || reason === 'observer:restore' || reason === 'ui:weather'
+      || (typeof reason === 'string' && reason.startsWith('time:'))) {
     updateWeather(reason === 'ui:weather');
   }
 }
@@ -354,7 +361,8 @@ function requestLocation() {
         lat: latitude,
         lon: longitude,
         elev: altitude == null ? 0 : Math.round(altitude),
-        name: '我的位置'
+        name: '我的位置',
+        source: 'geolocation'
       });
       setLive();
       toast('已获取当前位置并回到现实此刻');
@@ -511,8 +519,17 @@ window.addEventListener('resize', () => adapter.resize());
 // ---------- 启动 ----------
 async function boot() {
   $('engineStatus') && ($('engineStatus').textContent = engineStatus());
-  // 尝试真实定位；不设置虚构默认地点。
-  requestLocation();
+
+  // 恢复用户上次确认过的地点（持久化）；没有记录时才尝试自动定位。
+  // 两种情况都不设置虚构默认地点。
+  const saved = loadPersistedObserver();
+  if (saved) {
+    restoreObserver(saved);
+    $('permissionLabel').textContent = '已恢复上次地点';
+    toast(`已恢复上次地点：${saved.name}`);
+  } else {
+    requestLocation();
+  }
 
   await adapter.init();
 
