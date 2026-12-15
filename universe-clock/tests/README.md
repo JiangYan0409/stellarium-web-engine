@@ -1,7 +1,14 @@
-# 浏览器端到端测试
+# 测试套件
 
-`browser-e2e.mjs` 是 2026-12-15 实际跑通的 Chromium 端到端测试：注入探针捕获真实引擎实例，直接核对
-`observer.utc / yaw / pitch`、`core.fov`、图层属性是否随产品控件同步，并统计 404 与 JS 错误。
+| 脚本 | 类型 | 覆盖 |
+|---|---|---|
+| `astronomy-assertions.mjs` | Node 断言（18 项） | 8.2 天文数据 + 阶段D四时/直射点/公转/阴阳曲线 |
+| `eastern-system-e2e.mjs` | Chromium E2E | 新面板渲染、直射点随季节变化、日月出没、404/JS 错误 |
+| `browser-e2e.mjs` | Chromium E2E | 引擎实例同步：observer.utc/yaw/pitch、core.fov、图层属性 |
+
+`astronomy-assertions.mjs` 无需浏览器，直接 `node tests/astronomy-assertions.mjs`（依赖本地 `astronomy-engine@2.1.19`）。
+
+两个 `*-e2e.mjs` 是 2026-12-15 实际跑通的 Chromium 端到端测试：注入探针捕获真实引擎实例，直接核对引擎属性，并统计 404 与 JS 错误。
 
 ## 复跑
 
@@ -25,10 +32,12 @@ PLAYWRIGHT_BROWSERS_PATH=/tmp/uc-test/browsers node browser-e2e.mjs
 
 ## 2026-12-15 实测结果（已通过）
 
+- 天文断言 18/18 通过（春分权威时刻、直射点南北回归线、近日点/远日点、极昼极夜等）
 - 引擎 `ENGINE · READY`，WebGL2 有效，真实恒星/银河/地景渲染
 - 时间 +1 天 → 引擎 utc Δ=1.0000009
 - 方位 180°/仰角 60° → yaw=π、pitch=1.047 rad
 - FOV 40° → core.fov=0.698 rad
 - 图层开关真实翻转；404=0；JS 错误=0
+- 新面板：无地点时四时/直射点/公转仍计算；北京日月出没 07:29/16:50、月出落 11:22/22:33；夏至直射 N23.44°、冬至 S23.44°；阴阳曲线 25 点路径正常
 
 详见 `../docs/04-测试报告与已知问题.md`。

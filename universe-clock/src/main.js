@@ -6,8 +6,10 @@ import {
   setLive, setExplore, shiftTime, setObserver, setView, setDisplay
 } from './state.js';
 import { StellariumAdapter } from './stellarium-adapter.js';
-import { sunDetails, moonDetails, sunEclipticLongitude, engineStatus } from './astronomy.js';
+import { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear, engineStatus } from './astronomy.js';
 import { termDetails, phenology } from './solar-terms.js';
+import { seasonDetails, SEASON_NOTE } from './seasons.js';
+import { subsolarPoint, earthOrbit, subsolarZone } from './earth-sun.js';
 import { fetchCurrentWeather, renderWeather, clearWeather } from './weather.js';
 
 const $ = id => document.getElementById(id);
@@ -36,6 +38,21 @@ function localInput(d) {
   return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
 }
 function norm360(x) { return ((x % 360) + 360) % 360; }
+
+function fmtClock(d) {
+  if (!(d instanceof Date)) return '—';
+  return new Intl.DateTimeFormat('zh-CN', {
+    hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Shanghai'
+  }).format(d);
+}
+function fmtShort(d) {
+  if (!(d instanceof Date)) return '—';
+  return new Intl.DateTimeFormat('zh-CN', {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Shanghai'
+  }).format(d);
+}
+const SEASON_GLYPH = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
+let yearCurveCache = { key: '', data: null };
 
 // ---------- 引擎 ----------
 const adapter = new StellariumAdapter({
@@ -99,6 +116,99 @@ async function updateWeather(force = false) {
   } finally {
     weatherBusy = false;
   }
+}
+
+// ---------- 东方时空系统（阶段D） ----------
+// 四时、直射点、地球公转只依赖时间，不依赖观测地点；阴阳曲线依赖纬度。
+function renderEasternSystem(d) {
+  // 四时
+  const season = seasonDetails(d);
+  if (season) {
+    $('seasonGlyph').textContent = SEASON_GLYPH[season.current.key] || '时';
+    $('seasonName').textContent = season.current.name;
+    $('seasonSince').textContent = season.current.since;
+    const pct = season.progress != null ? Math.round(season.progress * 100) : null;
+    $('seasonMeta').textContent = `自${season.current.since}起第 ${season.daysElapsed} 天`
+      + (season.totalDays != null ? ` / 约 ${season.totalDays} 天` : '')
+      + (season.next ? ` · 下一时令 ${season.next.name}（${season.next.since}）` : '');
+    $('seasonProgressBar').style.width = (pct != null ? pct : 0) + '%';
+    $('seasonStatus').textContent = `${season.current.name}时 · ${pct != null ? pct + '%' : '—'}`;
+    $('sideSeason').textContent = `${season.current.name}（${season.current.since}起）`;
+    $('seasonGlyph').title = SEASON_NOTE;
+  } else {
+    $('seasonStatus').textContent = '历表未加载';
+    $('sideSeason').textContent = '—';
+  }
+
+  // 太阳直射点
+  const sub = subsolarPoint(d);
+  if (sub) {
+    $('subsolarLat').textContent = `${sub.latitude >= 0 ? 'N' : 'S'} ${Math.abs(sub.latitude).toFixed(2)}°`;
+    $('subsolarLon').textContent = `${sub.longitude >= 0 ? 'E' : 'W'} ${Math.abs(sub.longitude).toFixed(2)}°`;
+    $('subsolarZone').textContent = subsolarZone(sub.latitude);
+  } else {
+    $('subsolarLat').textContent = $('subsolarLon').textContent = $('subsolarZone').textContent = '—';
+  }
+
+  // 地球公转位置
+  const orb = earthOrbit(d);
+  if (orb) {
+    $('earthHelioLon').textContent = norm360(orb.heliocentricLongitude).toFixed(2) + '°';
+    $('earthDistance').textContent = `${orb.distanceAU.toFixed(4)} AU（约 ${Math.round(orb.distanceKm).toLocaleString('zh-CN')} km）`;
+    // 日心黄经 0° 位于图中左方（春分：直射点北移、地球在黄经180°对应此示意）→
+    // 用太阳视黄经定位地球：春分太阳黄经0°时地球在图的下方偏移，取 angle = helioLon 映射到圆周。
+    // SVG 中心 (105,105)，半径 82；角度 0 放在右侧，逆时针为黄经增加方向。
+    const ang = orb.heliocentricLongitude * Math.PI / 180;
+    const cx = 105 + 82 * Math.cos(ang);
+    const cy = 105 - 82 * Math.sin(ang);
+    $('earthDot').setAttribute('cx', cx.toFixed(2));
+    $('earthDot').setAttribute('cy', cy.toFixed(2));
+  } else {
+    $('earthHelioLon').textContent = $('earthDistance').textContent = '—';
+  }
+}
+
+// 阴阳消长年曲线（依赖纬度；缓存按地点）
+function renderYinYangCurve(d) {
+  const lat = S.observer.lat;
+  if (lat == null) {
+    $('yyStatus').textContent = '需要地点';
+    $('yyNote').textContent = '确定观测地点后，即可显示当地一年内的日照长短变化。阴阳不是物理测量。';
+    $('yyPath').setAttribute('d', '');
+    return;
+  }
+  const key = `${lat.toFixed(2)},${S.observer.lon.toFixed(2)},${S.observer.elev}`;
+  if (yearCurveCache.key !== key) {
+    yearCurveCache = { key, data: dayLengthYear(S.observer.lat, S.observer.lon, S.observer.elev, d) };
+  }
+  const data = yearCurveCache.data;
+  if (!data || !data.length) {
+    $('yyStatus').textContent = '历表未加载';
+    return;
+  }
+  const X0 = 10, X1 = 350, Y0 = 8, Y1 = 142;
+  const minH = 0, maxH = 24;
+  const pts = data.map((p, i) => {
+    const x = X0 + (X1 - X0) * (i / (data.length - 1));
+    const h = p.hours == null ? 12 : p.hours;
+    const y = Y1 - (Y1 - Y0) * ((h - minH) / (maxH - minH));
+    return [x, y];
+  });
+  $('yyPath').setAttribute('d', pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' '));
+  // 当前日期在一年中的位置
+  const start = Date.UTC(d.getUTCFullYear(), 0, 1);
+  const frac = Math.max(0, Math.min(1, (d.getTime() - start) / (365.2422 * 86400000)));
+  const nowX = X0 + (X1 - X0) * frac;
+  const idx = Math.min(data.length - 1, Math.round(frac * (data.length - 1)));
+  const h = data[idx] && data[idx].hours != null ? data[idx].hours : 12;
+  const nowY = Y1 - (Y1 - Y0) * ((h - minH) / (maxH - minH));
+  $('yyNow').setAttribute('x1', nowX.toFixed(1)); $('yyNow').setAttribute('x2', nowX.toFixed(1));
+  $('yyNowDot').setAttribute('cx', nowX.toFixed(1)); $('yyNowDot').setAttribute('cy', nowY.toFixed(1));
+  $('yyStatus').textContent = `昼长 ${h.toFixed(1)} h`;
+  const extreme = data.some(p => p.extreme);
+  $('yyNote').textContent = '曲线为当地一年日照长度（真实天文计算）。' +
+    (extreme ? '本地存在极昼或极夜。' : '') +
+    ' 昼长为阳、夜长为阴，此消彼长；阴阳是认知框架，不是物理测量。';
 }
 
 // ---------- 主渲染 ----------
@@ -169,13 +279,20 @@ function render(reason) {
       $('moonPhase').textContent = '不可用';
       $('moonIllum').textContent = '历表未加载';
     }
+    // 日出日落 / 月出月落（真实 SearchRiseSet 时刻）
+    $('sunRiseSet').textContent = (sun && sun.rise && sun.set)
+      ? `${fmtClock(sun.rise)} / ${fmtClock(sun.set)}` : '极昼/极夜或不可用';
+    $('moonRiseSet').textContent = (moon && moon.rise && moon.set)
+      ? `${fmtClock(moon.rise)} / ${fmtClock(moon.set)}` : '地平线附近不可见';
+    $('sideDayLength').textContent = sun && sun.dayLength != null
+      ? `${Math.floor(sun.dayLength)}时${Math.round((sun.dayLength % 1) * 60)}分` : '—';
   } else {
     // 未定位：明确引导，不显示任何虚构坐标或假天文数据
     $('coordCaption').textContent = '尚未确定观测地点 · 请授权定位或手动选择';
     $('placeLabel').textContent = '等待定位 / 请手动选择';
     $('coordinateLabel').textContent = '—';
     $('elevationLabel').textContent = '—';
-    ['sunAlt', 'sunAz', 'moonPhase', 'dayLength'].forEach(id => $(id).textContent = '—');
+    ['sunAlt', 'sunAz', 'moonPhase', 'dayLength', 'sunRiseSet', 'moonRiseSet', 'sideDayLength'].forEach(id => $(id).textContent = '—');
     $('sunState').textContent = '需要地点';
     $('moonIllum').textContent = '需要地点';
     $('horizonState').textContent = '—';
@@ -202,6 +319,10 @@ function render(reason) {
     $('nextTermLabel').textContent = '—';
     $('termTimeLabel').textContent = '历表未加载';
   }
+
+  // 东方时空系统：四时 / 直射点 / 公转（只依赖时间）+ 阴阳年曲线（依赖纬度）
+  renderEasternSystem(d);
+  renderYinYangCurve(d);
 
   // 同步引擎（内部自行检查 ready）
   adapter.sync(S, d);
