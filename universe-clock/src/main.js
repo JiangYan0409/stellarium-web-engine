@@ -13,6 +13,7 @@ import { termDetails, phenology } from './solar-terms.js';
 import { seasonDetails, SEASON_NOTE } from './seasons.js';
 import { subsolarPoint, earthOrbit, subsolarZone } from './earth-sun.js';
 import { fetchCurrentWeather, renderWeather, clearWeather } from './weather.js';
+import { lookDirection, OrientationSmoother } from './orientation.js';
 
 const $ = id => document.getElementById(id);
 const DAY = 86400000;
@@ -508,27 +509,88 @@ $('fullscreenBtn').addEventListener('click', () => {
   else document.exitFullscreen?.();
 });
 
-let compassAttached = false;
+// ---------- 设备朝向跟随（方位 + 仰角） ----------
+// 举起手机指向天空时，视线方向同时由 alpha/beta/gamma 决定：
+// 不再只改方位角，仰角也随设备俯仰实时变化。真北读数优先、指数平滑抑制抖动。
+let compassOn = false;
+let compassHandler = null;
+const orientationSmoother = new OrientationSmoother(0.22);
+
+function setCompassStatus(text) {
+  const el = $('compassStatus');
+  if (el) el.textContent = text;
+}
+
+function attachCompass() {
+  let hasAbsolute = false;
+  let lastHeading = null;
+  let lastGeomAz = null;
+
+  const handle = e => {
+    if (e.alpha == null && e.beta == null && e.gamma == null) return;
+    const alpha = e.alpha || 0, beta = e.beta || 0, gamma = e.gamma || 0;
+
+    // 真北来源：deviceorientationabsolute 的 alpha，或 iOS 的 webkitCompassHeading
+    let heading = null;
+    if (hasAbsolute && e.alpha != null && 'absolute' in e && e.absolute) heading = e.alpha;
+    if (typeof e.webkitCompassHeading === 'number' && Number.isFinite(e.webkitCompassHeading)) {
+      heading = e.webkitCompassHeading; // iOS 真北，0=北顺时针
+    }
+    if (heading != null) lastHeading = heading;
+
+    const r = lookDirection(alpha, beta, gamma, {
+      northHeading: heading == null ? lastHeading : heading,
+      lastAzimuth: lastGeomAz
+    });
+    // lookDirection 内部已做真北校正，返回即最终方位；平滑后写回状态
+    lastGeomAz = r.azimuth;
+    const sm = orientationSmoother.push(r.azimuth, r.altitude);
+    setView({ azimuth: sm.azimuth, altitude: sm.altitude });
+
+    const src = heading != null ? '真北' : '相对';
+    setCompassStatus(`${src} · 方位 ${Math.round(sm.azimuth)}° · 仰角 ${Math.round(sm.altitude)}°`);
+  };
+
+  // absolute 事件优先注册；若设备只发普通事件也能工作
+  if ('ondeviceorientationabsolute' in window) {
+    hasAbsolute = true;
+    window.addEventListener('deviceorientationabsolute', handle, true);
+  }
+  window.addEventListener('deviceorientation', handle, true);
+  compassHandler = { handle, hasAbsolute };
+}
+
+function detachCompass() {
+  if (!compassHandler) return;
+  window.removeEventListener('deviceorientationabsolute', compassHandler.handle, true);
+  window.removeEventListener('deviceorientation', compassHandler.handle, true);
+  compassHandler = null;
+  orientationSmoother.reset();
+}
+
 $('compassBtn').addEventListener('click', async () => {
+  if (compassOn) {
+    detachCompass();
+    compassOn = false;
+    $('compassBtn').textContent = '启用设备朝向跟随';
+    setCompassStatus('未启用');
+    toast('已关闭设备朝向跟随，恢复手动控制');
+    return;
+  }
   try {
     if (typeof DeviceOrientationEvent !== 'undefined' &&
         typeof DeviceOrientationEvent.requestPermission === 'function') {
       const p = await DeviceOrientationEvent.requestPermission();
       if (p !== 'granted') { toast('未获得方向传感器权限'); return; }
     }
-    if (!('ondeviceorientationabsolute' in window) && !('ondeviceorientation' in window)) {
+    if (!('ondeviceorientation' in window) && !('ondeviceorientationabsolute' in window)) {
       toast('当前设备不支持方向传感器'); return;
     }
-    if (!compassAttached) {
-      const handler = e => {
-        if (e.alpha == null) return;
-        setView({ azimuth: norm360(360 - e.alpha) });
-      };
-      window.addEventListener('deviceorientationabsolute', handler, true);
-      window.addEventListener('deviceorientation', handler, true);
-      compassAttached = true;
-    }
-    toast('已启用设备方向传感器');
+    attachCompass();
+    compassOn = true;
+    $('compassBtn').textContent = '关闭设备朝向跟随';
+    setCompassStatus('等待传感器数据…');
+    toast('已启用：举起设备指向天空，视角将实时跟随');
   } catch (_) {
     toast('方向传感器需要 HTTPS 或受支持的浏览器');
   }

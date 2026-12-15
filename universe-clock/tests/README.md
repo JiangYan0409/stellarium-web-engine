@@ -2,11 +2,12 @@
 
 | 脚本 | 类型 | 覆盖 |
 |---|---|---|
-| `astronomy-assertions.mjs` | Node 断言（24 项） | 8.2 天文数据 + 阶段D四时/直射点/公转/阴阳曲线 + 光污染星等联动（已接入 CI） |
+| `astronomy-assertions.mjs` | Node 断言（33 项） | 8.2 天文数据 + 阶段D四时/直射点/公转/阴阳曲线 + 光污染星等联动 + 设备朝向跟随（已接入 CI） |
 | `eastern-system-e2e.mjs` | Chromium E2E | 新面板渲染、直射点随季节变化、日月出没、404/JS 错误 |
 | `persistence-weather-mobile-e2e.mjs` | Chromium E2E | 地点持久化刷新恢复、Open-Meteo 真实天气+探索清空、375/768px 响应式 |
 | `webkit-e2e.mjs` | WebKit（Safari 内核）E2E | 引擎初始化、WebGL2、真实星空、四时/直射点/节气、零 JS 错误 |
 | `browser-e2e.mjs` | Chromium E2E | 引擎实例同步：observer.utc/yaw/pitch、core.fov、图层属性 |
+| `compass-e2e.mjs` | Chromium E2E | 设备朝向跟随：派发合成 deviceorientation 事件，验证仰角随 beta 变化（核心缺口）、方位随 alpha、真北/相对状态、开关复位、零 JS 错误 |
 
 `astronomy-assertions.mjs` 无需浏览器，直接 `node tests/astronomy-assertions.mjs`（依赖本地 `astronomy-engine@2.1.19`）。
 

@@ -14,6 +14,7 @@ const { termDetails } = await import('../src/solar-terms.js');
 const { seasonDetails } = await import('../src/seasons.js');
 const { subsolarPoint, earthOrbit } = await import('../src/earth-sun.js');
 const { bortleToMag, setBortle, universeState } = await import('../src/state.js');
+const { lookDirection, OrientationSmoother, normalizeAzimuth } = await import('../src/orientation.js');
 
 let pass = 0, fail = 0;
 function ok(name, cond, detail = '') {
@@ -131,6 +132,38 @@ section('光污染 Bortle → 人眼极限星等（视觉模拟）');
   setBortle(7);
   ok('setBortle 写入统一状态', universeState.sky.bortle === 7, `bortle=${universeState.sky.bortle}`);
   setBortle(3);
+}
+
+// 设备朝向跟随：alpha/beta/gamma → 视线方位角/仰角（W3C 旋转矩阵）
+section('设备朝向跟随（方位 + 仰角）');
+{
+  const near = (a, b, tol = 0.5) => Math.abs(a - b) < tol;
+  const north = lookDirection(0, 90, 0);
+  ok('竖立指北 → 方位 0° 仰角 0°', near(north.azimuth, 0) && near(north.altitude, 0),
+    `az=${north.azimuth.toFixed(1)} alt=${north.altitude.toFixed(1)}`);
+  const east = lookDirection(270, 90, 0);
+  ok('竖立朝东 → 方位 90°（仰角 0°）', near(east.azimuth, 90) && near(east.altitude, 0),
+    `az=${east.azimuth.toFixed(1)}`);
+  const up45 = lookDirection(0, 135, 0);
+  ok('★ 抬头：beta 90→135 → 仰角 0°→45°（核心缺口）', near(up45.altitude, 45) && near(up45.azimuth, 0),
+    `alt=${up45.altitude.toFixed(1)}`);
+  const zenith = lookDirection(0, 180, 0);
+  ok('举过头顶 beta=180 → 仰角 90°', near(zenith.altitude, 90), `alt=${zenith.altitude.toFixed(1)}`);
+  const nadir = lookDirection(0, 0, 0);
+  ok('平放屏幕朝上 → 仰角 -90°（视线朝下）', near(nadir.altitude, -90), `alt=${nadir.altitude.toFixed(1)}`);
+  // 天顶奇异：方位角无物理意义，应保留上次值
+  const singular = lookDirection(0, 180, 0, { lastAzimuth: 137 });
+  ok('天顶奇异保留上次方位', near(singular.azimuth, 137), `az=${singular.azimuth}`);
+  // 真北校正：alpha 漂移 30°，真北读数校正后回到 0°
+  const corrected = lookDirection(30, 90, 0, { northHeading: 0 });
+  ok('真北读数消除 alpha 漂移（30°→0°）', near(corrected.azimuth, 0),
+    `az=${corrected.azimuth.toFixed(1)}`);
+  // 平滑器：最短弧，350°→10° 应得 0° 附近而非 180°
+  const sm = new OrientationSmoother(0.5);
+  sm.push(350, 10); sm.push(10, 20);
+  ok('平滑器走最短弧（350→10 不跳变到 180）', near(sm.azimuth, 0) && near(sm.altitude, 15),
+    `az=${sm.azimuth.toFixed(1)} alt=${sm.altitude.toFixed(1)}`);
+  ok('方位角归一化（负角→正角）', normalizeAzimuth(-10) === 350, `${normalizeAzimuth(-10)}`);
 }
 
 console.log(`\n===== 结果：${pass} 通过 / ${fail} 失败 =====`);
