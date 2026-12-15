@@ -4,6 +4,7 @@
 import {
   universeState as S, subscribe, emit, currentDate,
   setLive, setExplore, shiftTime, setObserver, setView, setDisplay,
+  setBortle, bortleToMag,
   loadPersistedObserver, restoreObserver
 } from './state.js';
 import { StellariumAdapter } from './stellarium-adapter.js';
@@ -53,6 +54,10 @@ function fmtShort(d) {
   }).format(d);
 }
 const SEASON_GLYPH = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
+const BORTLE_ENV = {
+  1: '原始暗夜', 2: '典型真暗夜', 3: '乡村夜空', 4: '乡村/郊区过渡',
+  5: '郊区夜空', 6: '明亮郊区', 7: '郊区/城市过渡', 8: '城市夜空', 9: '市中心夜空'
+};
 let yearCurveCache = { key: '', data: null };
 
 // ---------- 引擎 ----------
@@ -249,6 +254,14 @@ function render(_state, reason) {
   $('altitudeAngle').value = S.view.altitude;
   $('fovRange').value = S.view.fov;
   $('skyCenter').textContent = `方位 ${Math.round(S.view.azimuth)}° · 仰角 ${Math.round(S.view.altitude)}°`;
+
+  // 夜空质量 / 光污染：随 Bortle 等级显示环境与星等上限（模拟，非实测）
+  const bortle = S.sky.bortle;
+  const mag = bortleToMag(bortle);
+  $('bortleRange').value = bortle;
+  $('bortleTag').textContent = `Bortle ${bortle} · ${BORTLE_ENV[bortle]}`;
+  $('bortleEnvLabel').textContent = BORTLE_ENV[bortle];
+  $('bortleMagLabel').textContent = `${mag.toFixed(1)} 等`;
 
   if (hasPlace) {
     $('coordCaption').textContent = `${S.observer.name} · ${lat.toFixed(4)}°, ${lon.toFixed(4)}° · 海拔 ${elev} m`;
@@ -476,6 +489,7 @@ $('returnTop').addEventListener('click', returnNow);
 $('azimuth').addEventListener('input', e => setView({ azimuth: Number(e.target.value) }));
 $('altitudeAngle').addEventListener('input', e => setView({ altitude: Number(e.target.value) }));
 $('fovRange').addEventListener('input', e => setView({ fov: Number(e.target.value) }));
+$('bortleRange').addEventListener('input', e => setBortle(Number(e.target.value)));
 
 $('layerToggles').addEventListener('click', e => {
   const btn = e.target.closest('button[data-layer]');
@@ -538,6 +552,10 @@ async function boot() {
   }
 
   await adapter.init();
+
+  // 引擎就绪后主动同步一次（含 Bortle 星等上限、视角、图层），
+  // 避免初始加载瞬间仍显示引擎默认的 99 等无过滤星空。
+  render(S, 'boot');
 
   // 每秒刷新现实模式时间（探索模式保持冻结）
   setInterval(() => {

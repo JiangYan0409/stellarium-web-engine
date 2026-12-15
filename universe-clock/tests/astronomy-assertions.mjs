@@ -13,6 +13,7 @@ const { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear } = await i
 const { termDetails } = await import('../src/solar-terms.js');
 const { seasonDetails } = await import('../src/seasons.js');
 const { subsolarPoint, earthOrbit } = await import('../src/earth-sun.js');
+const { bortleToMag, setBortle, universeState } = await import('../src/state.js');
 
 let pass = 0, fail = 0;
 function ok(name, cond, detail = '') {
@@ -115,6 +116,21 @@ section('阶段D 阴阳消长年曲线');
   ok('北极圈存在极昼/极夜（24h 与 0h）',
     polar && polar.some(p => p.hours === 24) && polar.some(p => p.hours === 0),
     `极昼 ${polar?.filter(p => p.hours === 24).length} 点 / 极夜 ${polar?.filter(p => p.hours === 0).length} 点`);
+}
+
+// 光污染联动：Bortle 等级 → 人眼极限星等（模拟，非实测）
+section('光污染 Bortle → 人眼极限星等（视觉模拟）');
+{
+  ok('Bortle 1 极限星等约 7.8（原始暗夜）', Math.abs(bortleToMag(1) - 7.8) < 0.01, `${bortleToMag(1)} 等`);
+  ok('Bortle 3 极限星等约 6.8（乡村暗夜）', Math.abs(bortleToMag(3) - 6.8) < 0.01, `${bortleToMag(3)} 等`);
+  ok('Bortle 9 极限星等约 4.0（市中心）', Math.abs(bortleToMag(9) - 4.0) < 0.01, `${bortleToMag(9)} 等`);
+  let mono = true;
+  for (let b = 1; b < 9; b++) if (!(bortleToMag(b) > bortleToMag(b + 1))) mono = false;
+  ok('星等上限随光污染单调递减', mono, 'Bortle 越高可见星越少');
+  ok('越界等级被钳制到 1-9', bortleToMag(0) === bortleToMag(1) && bortleToMag(99) === bortleToMag(9));
+  setBortle(7);
+  ok('setBortle 写入统一状态', universeState.sky.bortle === 7, `bortle=${universeState.sky.bortle}`);
+  setBortle(3);
 }
 
 console.log(`\n===== 结果：${pass} 通过 / ${fail} 失败 =====`);

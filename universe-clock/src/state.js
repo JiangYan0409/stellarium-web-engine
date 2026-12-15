@@ -66,8 +66,31 @@ export const universeState = {
     equatorialGrid: false,
     azimuthalGrid: false,
     planets: true
+  },
+  // 光污染等级（Bortle 1-9）：1=原始暗夜，9=市区中心。
+  // 用于模拟人眼在不同观测环境下的所见，星等上限随等级自动联动。
+  sky: {
+    bortle: 3            // 默认乡村暗夜；引擎默认 bortle_index 也是 3
   }
 };
+
+// Bortle 等级 → 人眼极限星等（NELM, naked-eye limiting magnitude）
+// 依据 John Bortle 的 Dark-Sky Scale 公认对应区间取中值：
+// 1:7.6-8.0  2:7.1-7.5  3:6.6-7.0  4:6.1-6.5  5:5.6-6.0
+// 6:5.1-5.5  7:4.6-5.0  8:4.1-4.5  9:~4.0
+// 星表本身最深只到 7.0 等，故即使 Bortle 1/2 也不会凭空多出更暗的星。
+const BORTLE_NELM = { 1: 7.8, 2: 7.3, 3: 6.8, 4: 6.3, 5: 5.8, 6: 5.3, 7: 4.8, 8: 4.3, 9: 4.0 };
+
+export function bortleToMag(bortle) {
+  const b = Math.max(1, Math.min(9, Math.round(bortle)));
+  return BORTLE_NELM[b];
+}
+
+export function setBortle(bortle) {
+  const b = Math.max(1, Math.min(9, Math.round(bortle)));
+  universeState.sky.bortle = b;
+  emit('sky:bortle');
+}
 
 const listeners = new Set();
 

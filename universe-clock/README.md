@@ -1,6 +1,6 @@
 # 宇宙万象时钟（Universe Clock）
 
-当前交付版本：**V0.9.2 —— 东方时空系统 + 产品化补齐（阶段 A/B/C/D 完成，阶段 E 基本完成）**
+当前交付版本：**V0.9.3 —— 东方时空系统 + 产品化补齐（阶段 A/B/C/D 完成，阶段 E 基本完成）**
 
 核心理念：**知天地，感时序，明自身，顺自然。**
 
@@ -16,7 +16,7 @@
 4. **统一状态与解耦适配层**：界面 → `state.js` → `stellarium-adapter.js` → 引擎，替换引擎不改界面。
 5. **完整天文历表**：Astronomy Engine 2.1.19 计算日月位置、月相、日月出没、日照年变化；节气与四时用视黄经求根。
 6. **东方时空系统（阶段 D）**：四时（四立分季）、太阳直射点、地球公转位置（日心黄经 + 日地距离）、昼夜长短年变化曲线、阴阳消长表达——本次新增，均有真实天文依据。
-7. **工程化**：修复后的 Actions 工作流、系统化测试（18 项断言 + 浏览器 E2E）、第三方许可声明、功能与数据来源文档。
+7. **工程化**：修复后的 Actions 工作流、系统化测试（24 项断言 + 浏览器 E2E）、第三方许可声明、功能与数据来源文档。
 
 ---
 
@@ -36,7 +36,7 @@ universe-clock/
 │   ├── weather.js                      # Open-Meteo（与天文时间解耦）
 │   └── main.js                         # UI 事件与渲染主控
 ├── tests/
-│   ├── astronomy-assertions.mjs        # 18 项天文断言（node 运行）
+│   ├── astronomy-assertions.mjs        # 24 项天文断言（node 运行）
 │   ├── eastern-system-e2e.mjs          # 东方时空面板浏览器 E2E
 │   └── browser-e2e.mjs                 # 引擎/时间/方向/图层 E2E
 ├── .github/workflows/build-engine.yml  # 修复后的 Actions 工作流
@@ -77,7 +77,7 @@ python3 -m http.server 8080
 ## 五、测试
 
 ```bash
-# 1. 天文断言（18 项，需 astronomy-engine）
+# 1. 天文断言（24 项，需 astronomy-engine）
 cd universe-clock && node tests/astronomy-assertions.mjs
 
 # 2. 浏览器 E2E（需 playwright + chrome for testing）
@@ -86,7 +86,7 @@ node tests/eastern-system-e2e.mjs
 node tests/browser-e2e.mjs
 ```
 
-结果：18 项天文断言全通过；Chromium E2E 实测引擎初始化、时间/方向/FOV/图层同步、四时/直射点/公转/日月出没/阴阳曲线、404=0、JS 错误=0。详见 `docs/04`。
+结果：24 项天文断言全通过；Chromium E2E 实测引擎初始化、时间/方向/FOV/图层同步、四时/直射点/公转/日月出没/阴阳曲线、404=0、JS 错误=0。详见 `docs/04`。
 
 ---
 
@@ -132,6 +132,7 @@ universeState = {
 | V0.9 | 东方时空系统：四时/直射点/地球公转/阴阳曲线/日月出没 | 已完成 |
 | V0.9.1 | 产品化补齐：地点持久化、天气自动更新修复、Open-Meteo/WebKit/移动端实测、CI | 已完成 |
 | V0.9.2 | 修复资源预检：无扩展名文件 HEAD 被拒时回退 GET，兼容更多静态服务器 | 已完成 |
+| V0.9.3 | 光污染 Bortle 联动：天空辉光 + 人眼极限星等上限自动匹配，修正「星太多」 | 已完成 |
 | V1.0 | 完全产品化（移动端真机、部署上线、在线深星表服务） | 未开始，见第九节 |
 
 ---

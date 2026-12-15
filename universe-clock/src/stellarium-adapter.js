@@ -10,6 +10,10 @@ const ENGINE_JS = './public/engine/stellarium-web-engine.js';
 const ENGINE_WASM = './public/engine/stellarium-web-engine.wasm';
 const SKYDATA = './public/skydata/';
 
+// Bortle 光污染等级 → 人眼极限星等（NELM），取公认区间中值。
+// 1:7.8  2:7.3  3:6.8  4:6.3  5:5.8  6:5.3  7:4.8  8:4.3  9:4.0
+const BORTLE_NELM = { 1: 7.8, 2: 7.3, 3: 6.8, 4: 6.3, 5: 5.8, 6: 5.3, 7: 4.8, 8: 4.3, 9: 4.0 };
+
 function absolute(path) {
   return new URL(path, document.baseURI).href;
 }
@@ -174,6 +178,16 @@ export class StellariumAdapter {
       o.pitch = state.view.altitude * D2R;
       core.fov = state.view.fov * D2R;
 
+      // 光污染联动（真实引擎属性，探针已核实）：
+      // bortle_index 控制天空辉光；display_limit_mag 控制可见暗星上限。
+      // 引擎不会自动联动两者，必须在产品层按人眼极限星等表同步设置。
+      if (state.sky && state.sky.bortle != null) {
+        const bortle = Math.max(1, Math.min(9, Math.round(state.sky.bortle)));
+        try { core.bortle_index = bortle; } catch (_) {}
+        // 引擎不自动联动星等上限，按人眼极限星等表手动设置。
+        // 大气关闭时天空为纯黑，不应再有光污染辉光，但可见星等仍按观测环境限制。
+        try { core.display_limit_mag = BORTLE_NELM[bortle]; } catch (_) {}
+      }
       if (core.atmosphere) core.atmosphere.visible = state.display.atmosphere;
       if (core.landscapes) core.landscapes.visible = state.display.landscape;
       if (core.stars && state.display.stars != null) core.stars.visible = state.display.stars;
