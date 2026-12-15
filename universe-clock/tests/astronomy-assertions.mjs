@@ -166,5 +166,47 @@ section('设备朝向跟随（方位 + 仰角）');
   ok('方位角归一化（负角→正角）', normalizeAzimuth(-10) === 350, `${normalizeAzimuth(-10)}`);
 }
 
+// ---------- 阶段E：星体详情与亮度物理 ----------
+{
+  const od = await import('../src/object-details.js');
+  section('阶段E · 星体详情与亮度物理解释（真实公式）');
+  // 星等-亮度：差 5 等 = 100 倍
+  ok('星等差 5 等 = 亮度差 100 倍', Math.abs(od.brightnessRatio(1, 6) - 100) < 0.01,
+    `ratio=${od.brightnessRatio(1, 6)?.toFixed(1)}`);
+  ok('星等越小越亮（比值 > 1）', od.brightnessRatio(-1.44, 0) > 1);
+  // 视差-距离：天狼星 plx≈378.9 mas → ≈2.64 pc
+  const pc = od.distancePcFromParallax(378.9);
+  ok('视差→距离（天狼星 378.9 mas ≈ 2.64 pc）', Math.abs(pc - 2.639) < 0.01, `pc=${pc?.toFixed(3)}`);
+  ok('视差无效(<=0)返回 null', od.distancePcFromParallax(0) === null && od.distancePcFromParallax(-5) === null);
+  // 绝对星等：天狼星 m=-1.44, d=2.64pc → M≈+1.4（公认值）
+  const M = od.absoluteMagnitude(-1.4375, 2.639);
+  ok('绝对星等公式（天狼星 M≈+1.4）', Math.abs(M - 1.45) < 0.1, `M=${M?.toFixed(2)}`);
+  ok('距离非法时绝对星等返回 null', od.absoluteMagnitude(5, 0) === null);
+  // B-V→温度：太阳 B-V≈0.65 → ≈5800K 量级
+  const T = od.temperatureFromBV(0.65);
+  ok('B-V→温度（太阳 0.65 → 5700~6000K）', T > 5600 && T < 6100, `T=${Math.round(T)}K`);
+  ok('B-V 光谱型（大角星 1.24 → K）', od.spectralClassFromBV(1.24)?.startsWith('K'));
+  ok('B-V 光谱型（织女星 -0.001 → A）', od.spectralClassFromBV(-0.001)?.startsWith('A'));
+  // 肉眼可见性：分档
+  ok('可见性：明显低于极限 → easy', od.nakedEyeVerdict(1, 6.8).level === 'easy');
+  ok('可见性：暗于极限 2 等 → invisible', od.nakedEyeVerdict(8.8, 6.8).level === 'invisible');
+  // buildDetails 用真实量推算，恒星给绝对星等/距离，行星不给绝对星等
+  const star = od.buildDetails({ key: 'Sirius', name: '天狼星', kind: 'star', vmag: -1.4375, plxMas: 378.9, bv: 0.009, limitingMag: 6.8 });
+  ok('buildDetails 恒星给距离光年', Math.abs(star.distanceLy - 8.6) < 0.5, `ly=${star.distanceLy?.toFixed(1)}`);
+  ok('buildDetails 恒星给绝对星等', Number.isFinite(star.absMag));
+  ok('buildDetails 可见性=easy', star.verdict.level === 'easy');
+  const planet = od.buildDetails({ key: 'Jupiter', name: '木星', kind: 'planet', vmag: -2.15, distanceAU: 4.8, phase: 0.99, limitingMag: 6.8 });
+  ok('buildDetails 行星不算绝对星等', planet.absMag === null);
+  ok('buildDetails 行星由 AU 换算距离', Math.abs(planet.distancePc - 4.8 / 206264.806) < 1e-9);
+  ok('buildDetails 行星照明比来自 PHASE', Math.abs(planet.illum - 0.99) < 0.001);
+  // 光谱型优先用引擎 spect_t
+  const starSp = od.buildDetails({ key: 'x', kind: 'star', vmag: 2, plxMas: 7.54, bv: 0.64, spectralRaw: 'F8Ib' });
+  ok('光谱型优先用星表 spect_t', starSp.spectral === 'F8Ib' && starSp.spectralDerived === false);
+  // 解释文案含关键量且无中英混杂
+  const exp = od.explainBrightness(star);
+  ok('解释含视星等与绝对星等', exp.includes('视星等') && exp.includes('绝对星等'));
+  ok('解释无中英混杂 "partly"', !exp.includes('partly'));
+}
+
 console.log(`\n===== 结果：${pass} 通过 / ${fail} 失败 =====`);
 process.exit(fail ? 1 : 0);

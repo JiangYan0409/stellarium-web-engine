@@ -14,6 +14,7 @@ import { seasonDetails, SEASON_NOTE } from './seasons.js';
 import { subsolarPoint, earthOrbit, subsolarZone } from './earth-sun.js';
 import { fetchCurrentWeather, renderWeather, clearWeather } from './weather.js';
 import { lookDirection, OrientationSmoother } from './orientation.js';
+import { buildDetails, explainBrightness, brightnessRatio } from './object-details.js';
 
 const $ = id => document.getElementById(id);
 const DAY = 86400000;
@@ -129,6 +130,75 @@ async function updateWeather(force = false) {
   } finally {
     weatherBusy = false;
   }
+}
+
+// ---------- 星体详情（阶段E） ----------
+const KIND_LABEL = { star: '恒星', planet: '行星', moon: '卫星', sun: '恒星 · 太阳', dso: '深空天体', unknown: '天体' };
+let selectedObject = ''; // 当前选中的天体名（引擎 getObj 的 key）
+
+function mjdToDate(mjd) {
+  if (!Number.isFinite(mjd)) return null;
+  return new Date((mjd + 2400000.5 - 2440587.5) * 86400000);
+}
+
+function cell(label, value, note) {
+  return `<div class="obj-cell"><span>${label}</span><strong>${value}</strong>${note ? `<em>${note}</em>` : ''}</div>`;
+}
+
+function renderObjectDetails() {
+  if (!selectedObject) return;
+  const raw = adapter.readSelection(bortleToMag(S.sky.bortle));
+  const body = $('detailBody');
+  const box = $('brightnessExplain');
+  if (!raw || !body) {
+    if (body) body.innerHTML = '<div class="notice warn">该天体在引擎星表中不可用，未选择。</div>';
+    if (box) box.style.display = 'none';
+    $('detailStatus').textContent = '不可用';
+    return;
+  }
+  const d = buildDetails(raw);
+  const f = (x, n = 2) => Number.isFinite(x) ? x.toFixed(n) : '—';
+  const raHours = Number.isFinite(d.ra) ? (((d.ra / (2 * Math.PI) * 24) % 24) + 24) % 24 : null;
+  const raTxt = raHours != null
+    ? `${String(Math.floor(raHours)).padStart(2, '0')}h${String(Math.floor((raHours % 1) * 60)).padStart(2, '0')}m` : '—';
+  const decTxt = Number.isFinite(d.dec)
+    ? `${d.dec >= 0 ? '+' : '−'}${Math.abs(d.dec * 180 / Math.PI).toFixed(1)}°` : '—';
+  const rise = mjdToDate(d.riseMJD), set = mjdToDate(d.setMJD);
+  const riseSetTxt = (rise && set) ? `${fmtClock(rise)} / ${fmtClock(set)}` : '极昼/极夜或不可见';
+  const cells = [
+    cell('视星等（引擎真实）', f(d.vmag, 2) + ' 等', '越小越亮'),
+    cell('距离', d.distanceLy != null ? `${f(d.distanceLy, 1)} 光年` : '—',
+      d.distanceSource === 'parallax' ? '由视差推算' : d.distanceSource === 'au' ? '引擎 AU 换算' : '引擎未提供'),
+    cell('绝对星等（本身发光）', d.kind === 'star' ? f(d.absMag, 2) + ' 等' : '不适用',
+      d.kind === 'star' ? '统一 10 pc 处，推算' : '太阳系天体靠反射光'),
+    cell('光谱型 / 色指数', d.spectral || (Number.isFinite(d.bv) ? f(d.bv, 2) : '—'),
+      d.spectralDerived ? '由 B−V 推算' : d.spectral ? '星表真实字段' : '引擎未提供'),
+    cell('表面温度', d.tempK != null ? `${Math.round(d.tempK)} K` : '—', '由 B−V 推算'),
+    cell('相位照明比', d.illum != null ? `${Math.round(d.illum * 100)}%` : '—', d.kind === 'star' ? '恒星不适用' : '引擎真实'),
+    cell('视直径', d.radiusArcsec != null ? `${f(d.radiusArcsec * 2, 1)}″` : '—', '由角半径×2'),
+    cell('赤经 / 赤纬', `${raTxt} / ${decTxt}`, 'J2000 · 引擎换算'),
+    cell('出 / 没（当地）', riseSetTxt, '引擎真实历表')
+  ].join('');
+  const title = `<div class="obj-title"><b>${d.name}</b><span class="obj-kind">${KIND_LABEL[d.kind] || '天体'}</span>`
+    + `<span class="obj-verdict ${d.verdict.level}">${d.verdict.text}</span></div>`;
+  const desig = d.designations.length ? `<div class="obj-desig">别名：${d.designations.slice(0, 8).join(' · ')}</div>` : '';
+  body.innerHTML = title + `<div class="obj-grid">${cells}</div>` + desig;
+
+  if (box) {
+    box.style.display = 'block';
+    box.innerHTML = `<h4>为什么它看起来这样亮？</h4>${explainBrightness(d)}`;
+  }
+  $('detailStatus').textContent = '已读取真实字段';
+}
+
+function selectObject(name) {
+  if (!name) return;
+  if (!adapter.ready) { toast('引擎尚未就绪，无法读取天体详情'); return; }
+  const ok = adapter.selectByName(name);
+  if (!ok) { toast('引擎星表中未找到该天体'); $('detailStatus').textContent = '未找到'; return; }
+  selectedObject = name;
+  renderObjectDetails();
+  toast('已选中 ' + ($('objectSelect').selectedOptions[0]?.textContent || name));
 }
 
 // ---------- 东方时空系统（阶段D） ----------
@@ -350,6 +420,10 @@ function render(_state, reason) {
 
   // 同步引擎（内部自行检查 ready）
   adapter.sync(S, d);
+  // 选中天体的详情依赖时间（出没）、地点（出没）与 Bortle（可见性），状态变化时刷新。
+  if (selectedObject && ['sky:bortle', 'observer', 'observer:restore', 'tick', 'time:explore', 'time:shift', 'time:live'].includes(reason)) {
+    renderObjectDetails();
+  }
   // 任何时间/地点变化都要重新评估天气：探索模式必须立即清空，绝不能把当前
   // 天气留在界面冒充历史/未来实测（任务书 6.2 / 1.2）。
   if (reason === 'observer' || reason === 'observer:restore' || reason === 'ui:weather'
@@ -491,6 +565,23 @@ $('azimuth').addEventListener('input', e => setView({ azimuth: Number(e.target.v
 $('altitudeAngle').addEventListener('input', e => setView({ altitude: Number(e.target.value) }));
 $('fovRange').addEventListener('input', e => setView({ fov: Number(e.target.value) }));
 $('bortleRange').addEventListener('input', e => setBortle(Number(e.target.value)));
+
+$('objectSelect').addEventListener('change', e => selectObject(e.target.value));
+$('aimObject').addEventListener('click', () => {
+  if (!selectedObject) { toast('请先选择天体'); return; }
+  const aim = adapter.aimAt(selectedObject);
+  if (!aim) { toast('无法计算该天体方向'); return; }
+  setView({ azimuth: (aim.azimuth % 360 + 360) % 360, altitude: aim.altitude, fov: 30 });
+  toast('已把视野对准 ' + ($('objectSelect').selectedOptions[0]?.textContent || selectedObject));
+});
+$('clearObject').addEventListener('click', () => {
+  selectedObject = '';
+  adapter.clearSelection();
+  $('objectSelect').value = '';
+  $('detailStatus').textContent = '未选择';
+  $('brightnessExplain').style.display = 'none';
+  $('detailBody').innerHTML = '<div class="notice">从下拉框选择天体后显示详情。视星等、视差、色指数、相位等为引擎真实读数；距离、绝对星等、温度为由真实量按标准公式推算。</div>';
+});
 
 $('layerToggles').addEventListener('click', e => {
   const btn = e.target.closest('button[data-layer]');

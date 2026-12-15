@@ -203,6 +203,147 @@ export class StellariumAdapter {
     }
   }
 
+  // ---------- 天体选择与详情（阶段E：可见星体详情） ----------
+  // 名称解析走官方 getObj()==core_search()，按 designation 精确匹配：
+  //   · 太阳系天体：加前缀 NAME（如 "NAME Jupiter"）
+  //   · 恒星：直接用常用名（如 "Sirius"），"NAME Sirius" 取不到。
+  resolveObject(name) {
+    if (!this.ready || !this.stel || !name) return null;
+    const candidates = [name];
+    if (/^NAME\s/.test(name)) candidates.push(name.replace(/^NAME\s+/, ''));
+    else candidates.push('NAME ' + name);
+    for (const n of candidates) {
+      try {
+        const o = this.stel.getObj(n);
+        if (o) return o;
+      } catch (_) { /* 尝试下一个写法 */ }
+    }
+    return null;
+  }
+
+  // 把天体设为引擎选中目标（官方 tests.js 确认 core.selection 可直接赋值）
+  selectByName(name) {
+    const obj = this.resolveObject(name);
+    if (!obj) return false;
+    try { this.stel.core.selection = obj; } catch (_) { return false; }
+    return true;
+  }
+
+  clearSelection() {
+    if (!this.ready || !this.stel) return;
+    // 引擎 TYPE_OBJ 属性：null/undefined 不清空，必须赋 0（官方 tests.js 行为）
+    try { this.stel.core.selection = 0; } catch (_) {}
+  }
+
+  // 计算把某天体置于视野中心所需的方位/仰角（度）。不改引擎状态，由产品层 setView 统一写入。
+  aimAt(name) {
+    if (!this.ready || !this.stel) return null;
+    const obj = this.resolveObject(name);
+    if (!obj) return null;
+    try {
+      const s = this.stel, obs = s.core.observer;
+      const pvo = obj.getInfo('pvo', obs);
+      const cirs = s.convertFrame(obs, 'ICRF', 'CIRS', pvo[0]);
+      const observed = s.convertFrame(obs, 'CIRS', 'OBSERVED', cirs);
+      const azalt = s.c2s(observed);
+      const norm360 = x => ((x % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      return { azimuth: norm360(azalt[0]) * 180 / Math.PI, altitude: azalt[1] * 180 / Math.PI };
+    } catch (err) {
+      console.warn('[adapter] aimAt failed', err);
+      return null;
+    }
+  }
+
+  // 从引擎真实字段读取选中天体的详情；只取 getInfo/jsonData 已证实的字段。
+  // limitingMag 由产品层按 Bortle 传入，仅用于可见性判断（模拟），不作为引擎数据。
+  readSelection(limitingMag) {
+    if (!this.ready || !this.stel) return null;
+    const sel = this.stel.core.selection;
+    if (!sel) return null;
+    const s = this.stel, obs = s.core.observer;
+    const safe = (fn, fallback = null) => { try { const r = fn(); return r === undefined ? fallback : r; } catch (_) { return fallback; } };
+    const json = safe(() => sel.jsonData, null) || {};
+    const md = json.model_data || {};
+    const model = json.model || '';
+
+    // 名称与类型
+    const designations = safe(() => sel.designations(), []) || [];
+    const designationsLower = designations.map(x => String(x).toLowerCase());
+    let kind = 'unknown';
+    if (model === 'star') kind = 'star';
+    else if (model === 'jpl_sso' || model === 'mpc_asteroid' || model === 'tle_satellite') {
+      if (designationsLower.some(x => x.includes('sun'))) kind = 'sun';
+      else if (designationsLower.some(x => x.includes('moon'))) kind = 'moon';
+      else if (designationsLower.some(x => x.includes('mercury') || x.includes('venus') || x.includes('mars') ||
+               x.includes('jupiter') || x.includes('saturn') || x.includes('uranus') || x.includes('neptune'))) kind = 'planet';
+      else kind = 'planet';
+    } else if (model === 'dso' || model === 'dso_survey') kind = 'dso';
+    const name = designations.find(x => /^NAME\s/i.test(x))?.replace(/^NAME\s+/i, '')
+      || designations[0] || (safe(() => sel.id) || '未知天体');
+
+    // 位置：pvo[0] (ICRF) → CIRS → c2s 得赤经赤纬（弧度）
+    const raDecRaw = safe(() => sel.getInfo('RADEC'), null) || safe(() => sel.getInfo('radec'), null);
+    let ra = null, dec = null;
+    try {
+      if (Array.isArray(raDecRaw) && raDecRaw.length >= 3) {
+        const cirs = s.convertFrame(obs, 'ICRF', 'CIRS', raDecRaw.slice(0, 3));
+        const rd = s.c2s(cirs);
+        ra = rd[0]; dec = rd[1];
+      }
+    } catch (_) {}
+
+    // 出没（MJD）；computeVisibility 在极昼/极夜返回 null 日期
+    const vis = safe(() => sel.computeVisibility(), []) || [];
+    const v0 = vis[0] || {};
+
+    // RADIUS 为角半径（弧度）→ 角秒
+    const radiusRad = safe(() => sel.getInfo('RADIUS'), null);
+
+    return {
+      key: name,
+      name,
+      designations: designations.slice(0, 12),
+      kind,
+      vmag: safe(() => sel.getInfo('VMAG'), null),
+      ra, dec,
+      phase: safe(() => sel.getInfo('PHASE'), null),
+      radiusArcsec: Number.isFinite(radiusRad) ? radiusRad * 206264.806 : null,
+      distanceAU: safe(() => sel.getInfo('DISTANCE'), null),
+      plxMas: Number.isFinite(md.plx) ? md.plx : null,
+      bv: Number.isFinite(md.BVMag) ? md.BVMag : null,
+      spectralRaw: typeof md.spect_t === 'string' ? md.spect_t : null,
+      riseMJD: Number.isFinite(v0.rise) ? v0.rise : null,
+      setMJD: Number.isFinite(v0.set) ? v0.set : null,
+      limitingMag
+    };
+  }
+
+  // 预设亮星/太阳系天体（探针已验证 getObj 可解析）。返回 [{name,label,kind}]。
+  brightObjectCatalog() {
+    return [
+      { name: 'NAME Sun', label: '太阳', kind: 'sun' },
+      { name: 'NAME Moon', label: '月亮', kind: 'moon' },
+      { name: 'NAME Venus', label: '金星', kind: 'planet' },
+      { name: 'NAME Mars', label: '火星', kind: 'planet' },
+      { name: 'NAME Jupiter', label: '木星', kind: 'planet' },
+      { name: 'NAME Saturn', label: '土星', kind: 'planet' },
+      { name: 'Sirius', label: '天狼星', kind: 'star' },
+      { name: 'Canopus', label: '老人星', kind: 'star' },
+      { name: 'Arcturus', label: '大角星', kind: 'star' },
+      { name: 'Vega', label: '织女星', kind: 'star' },
+      { name: 'Capella', label: '五车二', kind: 'star' },
+      { name: 'Rigel', label: '参宿七', kind: 'star' },
+      { name: 'Procyon', label: '南河三', kind: 'star' },
+      { name: 'Betelgeuse', label: '参宿四', kind: 'star' },
+      { name: 'Altair', label: '牛郎星', kind: 'star' },
+      { name: 'Aldebaran', label: '毕宿五', kind: 'star' },
+      { name: 'Antares', label: '心宿二', kind: 'star' },
+      { name: 'Polaris', label: '北极星', kind: 'star' },
+      { name: 'Deneb', label: '天津四', kind: 'star' },
+      { name: 'Regulus', label: '轩辕十四', kind: 'star' }
+    ];
+  }
+
   resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1, this.canvas.clientWidth);

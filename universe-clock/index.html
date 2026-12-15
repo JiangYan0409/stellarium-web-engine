@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#08111d">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308111d'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23d9c9a3' stroke-width='1.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23d9c9a3'/%3E%3C/svg%3E">
-<title>宇宙万象时钟 · V0.9.4 东方时空系统</title>
+<title>宇宙万象时钟 · V0.9.5 星体详情与亮度解释</title>
 <link rel="stylesheet" href="./styles.css">
 <style>
 /* V0.7 新增：引擎画布与状态覆盖层（沿用 V0.5 配色变量） */
@@ -41,6 +41,23 @@
 .kv span{display:block;font-size:10px;color:var(--muted);letter-spacing:.05em}
 .kv strong{display:block;font-size:14px;color:var(--gold2);font-weight:500;margin-top:3px}
 .moon-rise{font-size:12px;color:var(--cyan)}
+/* 阶段E 星体详情 */
+.obj-title{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.obj-title b{font-family:Georgia,"Songti SC",serif;font-size:19px;font-weight:400;color:var(--gold2)}
+.obj-kind{font-size:10px;letter-spacing:.1em;color:var(--cyan);border:1px solid #3a5365;border-radius:99px;padding:3px 8px}
+.obj-verdict{font-size:11px;border-radius:99px;padding:3px 10px}
+.obj-verdict.easy,.obj-verdict.visible{background:#16352888;color:#a7d9ac;border:1px solid #2f6b46}
+.obj-verdict.marginal{background:#3a2f1588;color:#e0c98a;border:1px solid #6b5a2f}
+.obj-verdict.invisible,.obj-verdict.unknown{background:#3a1c1c88;color:#db9b9b;border:1px solid #6b3535}
+.obj-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.obj-cell{background:#0c1926;border:1px solid var(--line);border-radius:10px;padding:9px 11px;min-width:0}
+.obj-cell span{display:block;font-size:10px;color:var(--muted);letter-spacing:.03em}
+.obj-cell strong{display:block;font-size:14px;color:var(--gold2);font-weight:500;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.obj-cell em{display:block;font-size:9px;color:#72879a;font-style:normal;margin-top:3px}
+.obj-desig{font-size:10px;color:var(--muted);line-height:1.7;margin-top:10px;word-break:break-word}
+.brightness-explain{margin-top:11px;padding:12px 14px;border:1px solid #6b5a2f;border-radius:12px;background:linear-gradient(135deg,#241d0e99,#101a2699);font-size:12px;line-height:1.85;color:#e2d4b4}
+.brightness-explain h4{margin:0 0 6px;font-size:12px;color:var(--gold);font-weight:600;letter-spacing:.05em}
+@media(max-width:650px){.obj-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
 <body><div class="app">
@@ -183,6 +200,38 @@
   <div class="notice warn" id="engineNotice">引擎产物缺失时，本区域保持为空并明确提示；不会显示伪造星点，也不会加载官方网站 iframe。</div>
 </section>
 
+<!-- 阶段E：可见星体详情 -->
+<section class="panel">
+  <div class="panel-head"><div><h3>星体详情 · 为什么有的亮有的暗</h3>
+    <div class="sub">选择一颗天体，读取引擎真实字段：视星等、距离、本身发光能力（绝对星等）、色指数与出没时刻。所有推算量均标注来源。</div>
+  </div><span class="status" id="detailStatus">未选择</span></div>
+  <div class="row-fields">
+    <label class="field">选择天体<select id="objectSelect">
+      <option value="">— 请选择 —</option>
+      <optgroup label="太阳系">
+        <option value="NAME Sun">太阳</option><option value="NAME Moon">月亮</option>
+        <option value="NAME Venus">金星</option><option value="NAME Mars">火星</option>
+        <option value="NAME Jupiter">木星</option><option value="NAME Saturn">土星</option>
+      </optgroup>
+      <optgroup label="亮恒星">
+        <option value="Sirius">天狼星 Sirius</option><option value="Canopus">老人星 Canopus</option>
+        <option value="Arcturus">大角星 Arcturus</option><option value="Vega">织女星 Vega</option>
+        <option value="Capella">五车二 Capella</option><option value="Rigel">参宿七 Rigel</option>
+        <option value="Procyon">南河三 Procyon</option><option value="Betelgeuse">参宿四 Betelgeuse</option>
+        <option value="Altair">牛郎星 Altair</option><option value="Aldebaran">毕宿五 Aldebaran</option>
+        <option value="Antares">心宿二 Antares</option><option value="Polaris">北极星 Polaris</option>
+        <option value="Deneb">天津四 Deneb</option><option value="Regulus">轩辕十四 Regulus</option>
+      </optgroup>
+    </select></label>
+    <button class="small" id="aimObject">对准此天体</button>
+    <button class="small" id="clearObject">取消选择</button>
+  </div>
+  <div id="detailBody" style="margin-top:12px">
+    <div class="notice">从下拉框选择天体后显示详情。视星等、视差、色指数、相位等为引擎真实读数；距离、绝对星等、温度为由真实量按标准公式推算。</div>
+  </div>
+  <div class="brightness-explain" id="brightnessExplain" style="display:none"></div>
+</section>
+
 <section class="panel">
   <div class="panel-head"><div><h3>时间探索</h3>
     <div class="sub">所有时间变化都会同步到引擎观察者时钟。</div>
@@ -297,7 +346,7 @@
 </section>
 
 </aside></div>
-<div class="footer">宇宙万象时钟 · V0.9.4 · 阶段 A–D 完成 · 产品化补齐</div>
+<div class="footer">宇宙万象时钟 · V0.9.5 · 阶段 A–E 完成 · 星体详情与亮度物理解释</div>
 </div>
 <div class="toast" id="toast"></div>
 
