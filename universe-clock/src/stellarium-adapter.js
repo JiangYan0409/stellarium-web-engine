@@ -14,10 +14,22 @@ function absolute(path) {
   return new URL(path, document.baseURI).href;
 }
 
+// HEAD 探测对无扩展名文件（如 stars/base/properties）在部分静态服务器上
+// 会返回 405/403，导致误判为「资源缺失」。因此 HEAD 失败时用 Range GET 回退，
+// 只读第一个字节，避免把 1MB 的 WASM 整个下载下来。
 async function exists(url) {
   try {
-    const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
-    return res.ok;
+    const head = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+    if (head.ok) return true;
+  } catch (_) { /* 继续用 GET 回退 */ }
+  try {
+    const get = await fetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { Range: 'bytes=0-0' }
+    });
+    // 200（服务器忽略 Range 全量返回）或 206（支持 Range）都视为存在
+    return get.ok;
   } catch (_) {
     return false;
   }
@@ -47,6 +59,12 @@ export class StellariumAdapter {
   }
 
   async preflight() {
+    // file:// 下浏览器禁止 fetch 本地文件，必然全部误判为缺失。提前给出准确提示。
+    if (location.protocol === 'file:') {
+      this.status('missing', ['请以 HTTP 方式打开：在项目目录运行 python3 -m http.server 8080，再访问 http://127.0.0.1:8080/（不要用 file:// 双击打开）']);
+      return false;
+    }
+
     const jsOk = await exists(absolute(ENGINE_JS));
     const wasmOk = await exists(absolute(ENGINE_WASM));
     const dataOk = await exists(absolute(SKYDATA + 'stars/base/properties'));
@@ -57,6 +75,10 @@ export class StellariumAdapter {
     if (!dataOk) missing.push('public/skydata/stars/base');
 
     if (missing.length) {
+      // 全部缺失时通常是服务根目录不对（应指向 universe-clock/ 目录），给出诊断提示。
+      if (missing.length === 3) {
+        missing.push('（三项全部缺失，多半是 HTTP 服务根目录不对：请从 universe-clock/ 目录启动服务）');
+      }
       this.status('missing', missing);
       return false;
     }

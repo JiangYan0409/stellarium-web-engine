@@ -75,6 +75,12 @@ const adapter = new StellariumAdapter({
     overlay.classList.toggle('hidden', state === 'ready');
     $('starCount').textContent = state === 'ready' ? '引擎状态：已就绪' : '引擎状态：' + state;
     $('engineSource').textContent = state === 'ready' ? '本地 Stellarium Web Engine' : '未载入（不显示伪造星空）';
+    const caption = $('sceneCaption');
+    if (caption) caption.textContent =
+      state === 'ready' ? '真实引擎画布 · 本地天文引擎实时渲染'
+      : state === 'missing' ? '引擎资源未就绪 · 不显示伪造星空'
+      : state === 'loading' ? '真实引擎画布 · 正在载入…'
+      : '引擎初始化失败 · 不显示伪造星空';
   }
 });
 
