@@ -1,0 +1,414 @@
+// 宇宙万象时钟 V0.7 —— 产品主控
+// 职责：UI 事件 -> universeState -> Adapter / 数据模块；不直接调用引擎内部 API。
+
+import {
+  universeState as S, subscribe, emit, currentDate,
+  setLive, setExplore, shiftTime, setObserver, setView, setDisplay
+} from './state.js';
+import { StellariumAdapter } from './stellarium-adapter.js';
+import { sunDetails, moonDetails, sunEclipticLongitude, engineStatus } from './astronomy.js';
+import { termDetails, phenology } from './solar-terms.js';
+import { fetchCurrentWeather, renderWeather, clearWeather } from './weather.js';
+
+const $ = id => document.getElementById(id);
+const DAY = 86400000;
+
+function toast(msg) {
+  const t = $('toast');
+  if (!t) return;
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2400);
+}
+
+function fmtDate(d) {
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric', month: 'long', day: 'numeric', weekday: 'long'
+  }).format(d);
+}
+function fmtTime(d) {
+  return new Intl.DateTimeFormat('zh-CN', {
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+  }).format(d);
+}
+function localInput(d) {
+  const z = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
+}
+function norm360(x) { return ((x % 360) + 360) % 360; }
+
+// ---------- 引擎 ----------
+const adapter = new StellariumAdapter({
+  canvas: $('stelCanvas'),
+  onStatus: (state, detail) => {
+    const overlay = $('engineOverlay');
+    const map = {
+      missing: ['STELLARIUM WEB ENGINE · 等待产物', '真实天文引擎尚未载入',
+        '缺失资源：' + (Array.isArray(detail) ? detail.join('、') : detail)],
+      loading: ['ENGINE · LOADING', '正在载入真实天文引擎', '正在加载 WASM 与星表数据…'],
+      ready: ['ENGINE · READY', '', ''],
+      error: ['ENGINE · ERROR', '引擎初始化失败', String(detail || '')]
+    };
+    const m = map[state];
+    if (!m) return;
+    $('engineState').textContent = m[0];
+    $('engineTitle').textContent = m[1];
+    if (m[2]) $('engineDetail').textContent = m[2];
+    overlay.classList.toggle('hidden', state === 'ready');
+    $('starCount').textContent = state === 'ready' ? '引擎状态：已就绪' : '引擎状态：' + state;
+    $('engineSource').textContent = state === 'ready' ? '本地 Stellarium Web Engine' : '未载入（不显示伪造星空）';
+  }
+});
+
+// ---------- 天气（与时间模式解耦） ----------
+let lastWeatherKey = '';
+let weatherBusy = false;
+
+async function updateWeather(force = false) {
+  if (S.observer.lat == null) return;
+  const key = `${S.observer.lat.toFixed(3)},${S.observer.lon.toFixed(3)}`;
+
+  if (S.time.mode !== 'live') {
+    clearWeather({
+      temp: $('wxTemp'), feels: $('wxFeels'), cloud: $('wxCloud'),
+      humidity: $('wxHumidity'), wind: $('wxWind'), windDir: $('wxWindDir'),
+      rain: $('wxRain'), visibility: $('wxVisibility'), pressure: $('wxPressure')
+    });
+    $('weatherStatus').textContent = '非实测';
+    $('weatherFoot').textContent = '当前处于探索时间。Open-Meteo 只提供当前天气，不能作为历史或未来实测数据，故此处不展示。';
+    lastWeatherKey = '';
+    return;
+  }
+
+  if (weatherBusy || (!force && key === lastWeatherKey)) return;
+  weatherBusy = true;
+  $('weatherStatus').textContent = '正在更新';
+  try {
+    const w = await fetchCurrentWeather(S.observer.lat, S.observer.lon);
+    renderWeather(w, {
+      temp: $('wxTemp'), feels: $('wxFeels'), cloud: $('wxCloud'),
+      humidity: $('wxHumidity'), wind: $('wxWind'), windDir: $('wxWindDir'),
+      rain: $('wxRain'), visibility: $('wxVisibility'), pressure: $('wxPressure')
+    });
+    $('weatherStatus').textContent = '数据已更新';
+    $('weatherFoot').textContent = `${S.observer.name || '当前位置'} · ${w.time}（${w.timezone}）· ${w.label}。数据为 Open-Meteo 气象模型当前场，不是实测值。`;
+    lastWeatherKey = key;
+  } catch (err) {
+    $('weatherStatus').textContent = '获取失败';
+    $('weatherFoot').textContent = '天气获取失败：' + err.message + '。天文数据不受影响。';
+  } finally {
+    weatherBusy = false;
+  }
+}
+
+// ---------- 主渲染 ----------
+function render(reason) {
+  const d = currentDate();
+  const isLive = S.time.mode === 'live';
+  const hasPlace = S.observer.lat != null;
+  const { lat, lon, elev } = S.observer;
+
+  // 时间 / 方向 / 图层 / 引擎同步不依赖观测地点，任何情况下都要执行。
+  // 定位失败时若整体 return，会导致时间、方向、图层按钮全部失效（实测发现的缺陷）。
+  $('timeValue').textContent = `${fmtDate(d)} · ${fmtTime(d)}`;
+  $('timeHint').textContent = isLive
+    ? '跟随设备当前时间，天地状态持续更新'
+    : (S.time.paused ? '时间已暂停' : `探索中 · 倍率 ${S.time.speed}×`);
+  $('timeStatus').textContent = isLive ? '现实此刻' : '探索时间';
+  $('modeTag').textContent = isLive ? '现实校准' : '时空探索';
+  $('modePill').textContent = isLive ? '● 现实模式' : '◌ 探索模式';
+  $('syncLabel').textContent = isLive ? '现实此刻' : '模拟时刻';
+  $('timeRange').value = isLive ? 0 : Math.max(-180, Math.min(180, Math.round((d.getTime() - Date.now()) / DAY)));
+  $('dateInput').value = localInput(d);
+  $('dateLabel').textContent = fmtDate(d);
+  $('clockLabel').textContent = fmtTime(d);
+
+  // 方向 / 视野显示：不依赖观测地点，始终同步
+  $('directionTag').textContent = `方位 ${Math.round(S.view.azimuth)}° · 仰角 ${Math.round(S.view.altitude)}° · FOV ${Math.round(S.view.fov)}°`;
+  $('azimuth').value = S.view.azimuth;
+  $('altitudeAngle').value = S.view.altitude;
+  $('fovRange').value = S.view.fov;
+  $('skyCenter').textContent = `方位 ${Math.round(S.view.azimuth)}° · 仰角 ${Math.round(S.view.altitude)}°`;
+
+  if (hasPlace) {
+    $('coordCaption').textContent = `${S.observer.name} · ${lat.toFixed(4)}°, ${lon.toFixed(4)}° · 海拔 ${elev} m`;
+    $('placeLabel').textContent = S.observer.name;
+    $('coordinateLabel').textContent = `${lat.toFixed(4)}°, ${lon.toFixed(4)}°`;
+    $('elevationLabel').textContent = `${elev} m`;
+    $('lat').value = lat; $('lon').value = lon;
+    $('elev').value = elev; $('placeName').value = S.observer.name;
+
+    // 太阳 / 月亮：真实历表（依赖观测坐标）
+    const sun = sunDetails(d, lat, lon, elev);
+    const moon = moonDetails(d, lat, lon, elev);
+    if (sun) {
+      $('sunAlt').textContent = sun.alt.toFixed(1) + '°';
+      $('sunAz').textContent = sun.az.toFixed(1) + '°';
+      $('sunState').textContent = sun.alt > 0 ? '太阳在地平线上方'
+        : sun.alt > -6 ? '民用晨昏光' : '太阳在地平线下';
+      $('dayLength').textContent = sun.dayLength != null
+        ? `${Math.floor(sun.dayLength)}时${Math.round((sun.dayLength % 1) * 60)}分` : '极昼/极夜';
+      $('horizonState').textContent = sun.alt >= 0 ? '地平线上方' : '地平线下方';
+      $('yinYang').textContent = sun.alt >= 0 ? '阳长 · 白昼' : '阴长 · 夜间';
+      $('yinText').textContent = sun.alt >= 0
+        ? '此刻太阳位于当地地平线上方，可从昼与夜、明与暗的变化理解阴阳消长；阴阳不是物理测量。'
+        : '此刻太阳位于当地地平线下，夜色渐深；阴阳用于理解明暗转化，不是物理测量。';
+    } else {
+      $('sunAlt').textContent = '不可用';
+      $('sunAz').textContent = '不可用';
+      $('sunState').textContent = '历表未加载';
+      $('dayLength').textContent = '—';
+    }
+    if (moon && moon.illum != null) {
+      const a = moon.phaseAngle;
+      $('moonPhase').textContent = a < 22.5 || a > 337.5 ? '新月' : a < 67.5 ? '娥眉月'
+        : a < 112.5 ? '上弦月' : a < 157.5 ? '盈凸月' : a < 202.5 ? '满月'
+        : a < 247.5 ? '亏凸月' : a < 292.5 ? '下弦月' : '残月';
+      $('moonIllum').textContent = `约 ${Math.round(moon.illum * 100)}% 照明`;
+    } else {
+      $('moonPhase').textContent = '不可用';
+      $('moonIllum').textContent = '历表未加载';
+    }
+  } else {
+    // 未定位：明确引导，不显示任何虚构坐标或假天文数据
+    $('coordCaption').textContent = '尚未确定观测地点 · 请授权定位或手动选择';
+    $('placeLabel').textContent = '等待定位 / 请手动选择';
+    $('coordinateLabel').textContent = '—';
+    $('elevationLabel').textContent = '—';
+    ['sunAlt', 'sunAz', 'moonPhase', 'dayLength'].forEach(id => $(id).textContent = '—');
+    $('sunState').textContent = '需要地点';
+    $('moonIllum').textContent = '需要地点';
+    $('horizonState').textContent = '—';
+    $('yinYang').textContent = '昼夜消长';
+    $('yinText').textContent = '确定观测地点后，即可显示当地的太阳高度、昼夜长短与阴阳消长。';
+  }
+
+  // 节气：视黄经 + 交接时刻求根（全球天文时刻，只依赖时间，不依赖观测地点）
+  const lonNow = sunEclipticLongitude(d);
+  $('longitudeLabel').textContent = lonNow != null ? `${norm360(lonNow).toFixed(2)}°` : '不可用';
+  const terms = termDetails(d);
+  if (terms) {
+    $('termLabel').textContent = terms.current.name;
+    $('nextTermLabel').textContent = terms.next.name;
+    $('termTimeLabel').textContent = terms.next.time
+      ? new Intl.DateTimeFormat('zh-CN', {
+          year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', hour12: false
+        }).format(terms.next.time)
+      : '计算失败';
+    $('termTimeLabel').title = phenology(terms.current.name);
+  } else {
+    $('termLabel').textContent = '不可用';
+    $('nextTermLabel').textContent = '—';
+    $('termTimeLabel').textContent = '历表未加载';
+  }
+
+  // 同步引擎（内部自行检查 ready）
+  adapter.sync(S, d);
+  if (reason === 'observer' || reason === 'time:live' || reason === 'time:explore' || reason === 'ui:weather') {
+    updateWeather(reason === 'ui:weather');
+  }
+}
+
+subscribe(render);
+
+// ---------- 定位 ----------
+function applyManualPlace({ lat, lon, elev, name }) {
+  setObserver({ lat, lon, elev, name });
+  toast('已应用观测地点 · 进入探索时间基准');
+}
+
+function requestLocation() {
+  if (!navigator.geolocation) {
+    $('permissionLabel').textContent = '浏览器不支持定位';
+    toast('浏览器不支持定位，请手动输入地点');
+    return;
+  }
+  $('permissionLabel').textContent = '正在请求';
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      const { latitude, longitude, altitude } = pos.coords;
+      $('permissionLabel').textContent = '已授权';
+      setObserver({
+        lat: latitude,
+        lon: longitude,
+        elev: altitude == null ? 0 : Math.round(altitude),
+        name: '我的位置'
+      });
+      setLive();
+      toast('已获取当前位置并回到现实此刻');
+    },
+    err => {
+      const msg = err.code === 1 ? '定位被拒绝' : err.code === 2 ? '定位不可用' : '定位超时';
+      $('permissionLabel').textContent = msg;
+      toast(msg + '，请在右侧手动选择地点');
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+  );
+}
+
+// ---------- 事件绑定 ----------
+$('applyPlace').addEventListener('click', () => {
+  const lat = Number($('lat').value), lon = Number($('lon').value);
+  const elev = Number($('elev').value);
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90 ||
+      !Number.isFinite(lon) || lon < -180 || lon > 180 || !Number.isFinite(elev)) {
+    toast('请输入有效的经纬度与海拔');
+    return;
+  }
+  applyManualPlace({ lat, lon, elev, name: $('placeName').value || '自定义地点' });
+});
+
+$('placePreset').addEventListener('change', e => {
+  const v = e.target.value;
+  if (!v) return;
+  const [lat, lon, elev, name] = v.split(',');
+  applyManualPlace({ lat: Number(lat), lon: Number(lon), elev: Number(elev), name });
+});
+
+$('locateBtn').addEventListener('click', requestLocation);
+
+$('minusDay').addEventListener('click', () => shiftTime(-DAY));
+$('plusDay').addEventListener('click', () => shiftTime(DAY));
+$('timeRange').addEventListener('input', e => {
+  const days = Number(e.target.value);
+  if (days === 0) setLive();
+  else shiftTime(days * DAY);
+});
+$('applyDate').addEventListener('click', () => {
+  const v = $('dateInput').value;
+  if (!v) { toast('请先选择日期与时间'); return; }
+  setExplore(new Date(v));
+  toast('已应用探索时间');
+});
+
+let playTimer = null;
+$('playTime').addEventListener('click', () => {
+  if (playTimer) {
+    clearInterval(playTimer); playTimer = null;
+    S.time.playing = false;
+    $('playTime').textContent = '▶ 自动演示';
+    emit('time:pause');
+    return;
+  }
+  if (S.time.mode === 'live') S.time.mode = 'explore';
+  S.time.playing = true;
+  S.time.paused = false;
+  S.time.datetime = currentDate();
+  const step = 1000 / Math.max(1, S.time.speed); // 1 秒代表 speed 秒
+  playTimer = setInterval(() => {
+    S.time.datetime = new Date(S.time.datetime.getTime() + 1000 * S.time.speed);
+    emit('time:play');
+  }, step);
+  $('playTime').textContent = 'Ⅱ 暂停演示';
+  emit('time:play');
+});
+
+$('pauseTime').addEventListener('click', () => {
+  if (S.time.mode === 'live') {
+    // 先冻结当前时刻再暂停
+    S.time.mode = 'explore';
+    S.time.datetime = new Date();
+  }
+  S.time.paused = !S.time.paused;
+  if (S.time.paused && playTimer) {
+    clearInterval(playTimer); playTimer = null;
+    S.time.playing = false;
+    $('playTime').textContent = '▶ 自动演示';
+  }
+  $('pauseTime').textContent = S.time.paused ? '继续' : '暂停';
+  emit('time:pause');
+});
+
+$('speedSelect').addEventListener('change', e => {
+  S.time.speed = Number(e.target.value);
+  emit('time:speed');
+  toast('时间倍率已设为 ' + S.time.speed + '×');
+});
+
+function returnNow() {
+  if (playTimer) { clearInterval(playTimer); playTimer = null; }
+  S.time.playing = false;
+  S.time.paused = false;
+  $('playTime').textContent = '▶ 自动演示';
+  $('pauseTime').textContent = '暂停';
+  setLive();
+  toast('已回到现实此刻');
+}
+$('returnNow').addEventListener('click', returnNow);
+$('returnTop').addEventListener('click', returnNow);
+
+$('azimuth').addEventListener('input', e => setView({ azimuth: Number(e.target.value) }));
+$('altitudeAngle').addEventListener('input', e => setView({ altitude: Number(e.target.value) }));
+$('fovRange').addEventListener('input', e => setView({ fov: Number(e.target.value) }));
+
+$('layerToggles').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-layer]');
+  if (!btn) return;
+  const layer = btn.dataset.layer;
+  const next = btn.getAttribute('aria-pressed') !== 'true';
+  btn.setAttribute('aria-pressed', String(next));
+  setDisplay(layer, next);
+});
+
+$('refreshWeather').addEventListener('click', () => updateWeather(true));
+
+$('fullscreenBtn').addEventListener('click', () => {
+  const el = $('skyHero');
+  if (!document.fullscreenElement) el.requestFullscreen?.().catch(() => toast('浏览器拒绝全屏请求'));
+  else document.exitFullscreen?.();
+});
+
+let compassAttached = false;
+$('compassBtn').addEventListener('click', async () => {
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' &&
+        typeof DeviceOrientationEvent.requestPermission === 'function') {
+      const p = await DeviceOrientationEvent.requestPermission();
+      if (p !== 'granted') { toast('未获得方向传感器权限'); return; }
+    }
+    if (!('ondeviceorientationabsolute' in window) && !('ondeviceorientation' in window)) {
+      toast('当前设备不支持方向传感器'); return;
+    }
+    if (!compassAttached) {
+      const handler = e => {
+        if (e.alpha == null) return;
+        setView({ azimuth: norm360(360 - e.alpha) });
+      };
+      window.addEventListener('deviceorientationabsolute', handler, true);
+      window.addEventListener('deviceorientation', handler, true);
+      compassAttached = true;
+    }
+    toast('已启用设备方向传感器');
+  } catch (_) {
+    toast('方向传感器需要 HTTPS 或受支持的浏览器');
+  }
+});
+
+window.addEventListener('resize', () => adapter.resize());
+
+// ---------- 启动 ----------
+async function boot() {
+  $('engineStatus') && ($('engineStatus').textContent = engineStatus());
+  // 尝试真实定位；不设置虚构默认地点。
+  requestLocation();
+
+  await adapter.init();
+
+  // 每秒刷新现实模式时间（探索模式保持冻结）
+  setInterval(() => {
+    if (S.time.mode === 'live' && !S.time.paused) emit('tick');
+  }, 1000);
+
+  // 现实模式下每 15 分钟刷新天气
+  setInterval(() => {
+    if (S.time.mode === 'live') updateWeather(true);
+  }, 15 * 60 * 1000);
+
+  // 未定位成功前，地点信息保持明确提示；节气是全球天文时刻，不受影响。
+  if (S.observer.lat == null) {
+    $('placeLabel').textContent = '等待定位 / 请手动选择';
+  }
+}
+
+boot();

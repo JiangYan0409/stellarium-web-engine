@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#08111d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308111d'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23d9c9a3' stroke-width='1.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23d9c9a3'/%3E%3C/svg%3E">
+<title>宇宙万象时钟 · V0.8 真实引擎集成</title>
+<link rel="stylesheet" href="./styles.css">
+<style>
+/* V0.7 新增：引擎画布与状态覆盖层（沿用 V0.5 配色变量） */
+.sky-frame{display:block;width:100%;height:100%;background:#03070c}
+.engine-overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:24px;background:rgba(5,11,18,.86);z-index:3}
+.engine-overlay.hidden{display:none}
+.engine-overlay .state{font-size:10px;letter-spacing:.22em;color:var(--gold);text-transform:uppercase}
+.engine-overlay h2{font-family:Georgia,"Songti SC",serif;font-weight:400;font-size:20px;margin:0}
+.engine-overlay p{max-width:520px;font-size:12px;line-height:1.8;color:var(--muted);margin:0}
+.engine-overlay code{color:var(--cyan);font-size:11px}
+.hero{position:relative}
+.hero-label,.hero-caption,.hero-coords{position:absolute;z-index:4;pointer-events:none}
+.layer-toggles{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.layer-toggles .small{padding:7px 11px;font-size:11px}
+.layer-toggles .small[aria-pressed="true"]{border-color:var(--gold);color:var(--gold2)}
+.notice.warn{border-color:#7a6238;background:#1b160c99}
+</style>
+</head>
+<body><div class="app">
+
+<header>
+  <div class="brand"><div class="mark">☯</div><div>
+    <div class="eyebrow">Eastern Time &amp; Cosmos OS</div>
+    <h1>宇宙万象时钟</h1>
+    <p>从现实此刻出发，观察天地万象</p>
+  </div></div>
+  <div class="head-actions">
+    <span class="pill" id="modePill">● 现实模式</span>
+    <button class="btn" id="returnTop">回到此刻 ↗</button>
+  </div>
+</header>
+
+<div class="layout"><main class="main">
+
+<section class="panel">
+  <div class="panel-head"><div>
+    <h2>天地此刻</h2>
+    <div class="sub">同一个现实坐标，呈现宇宙运行、天空变化与地面环境。</div>
+  </div><span class="status" id="modeTag">现实校准</span></div>
+
+  <div class="hero" id="skyHero">
+    <!-- V0.7：真实引擎画布，取代 V0.5 的跨域 iframe -->
+    <canvas class="sky-frame" id="stelCanvas"></canvas>
+    <div class="engine-overlay" id="engineOverlay">
+      <div class="state" id="engineState">STELLARIUM WEB ENGINE · 等待产物</div>
+      <h2 id="engineTitle">真实天文引擎尚未载入</h2>
+      <p id="engineDetail">本版本<strong>不会</strong>用随机星点或外部网站冒充星空。请先按文档完成阶段 A：在 GitHub Actions 中编译出 <code>stellarium-web-engine.js</code> 与 <code>.wasm</code>，放入 <code>public/engine/</code>，并将 <code>apps/test-skydata/</code> 放入 <code>public/skydata/</code>，然后通过 HTTP 服务打开本页。</p>
+    </div>
+    <div class="hero-label" id="sceneLabel">REAL PLANETARIUM · STELLARIUM WEB ENGINE</div>
+    <div class="hero-caption" id="sceneCaption">真实引擎画布 · 等待引擎就绪</div>
+    <div class="hero-coords" id="coordCaption">观测坐标由本产品统一管理</div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><span>太阳高度角</span><strong id="sunAlt">—</strong><small id="sunState">计算中</small></div>
+    <div class="stat"><span>太阳方位角</span><strong id="sunAz">—</strong><small>以正北为 0°</small></div>
+    <div class="stat"><span>月相</span><strong id="moonPhase">—</strong><small id="moonIllum">照明比例估算</small></div>
+    <div class="stat"><span>当地日照</span><strong id="dayLength">—</strong><small>日出至日落</small></div>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><div>
+    <h3>当地天气 · 实时数据</h3>
+    <div class="sub">仅现实模式显示实测时刻的天气；探索模式会明确标注非实测。</div>
+  </div><span class="status" id="weatherStatus">等待获取</span></div>
+  <div class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+    <div class="stat"><span>气温</span><strong id="wxTemp">—</strong><small id="wxFeels">体感 —</small></div>
+    <div class="stat"><span>云量</span><strong id="wxCloud">—</strong><small>总云量</small></div>
+    <div class="stat"><span>湿度</span><strong id="wxHumidity">—</strong><small>相对湿度</small></div>
+    <div class="stat"><span>风速</span><strong id="wxWind">—</strong><small id="wxWindDir">风向 —</small></div>
+  </div>
+  <div class="side-row"><span>降水</span><span id="wxRain">—</span></div>
+  <div class="side-row"><span>能见度</span><span id="wxVisibility">—</span></div>
+  <div class="side-row"><span>气压</span><span id="wxPressure">—</span></div>
+  <div class="notice" id="weatherFoot">天气数据由 Open-Meteo 提供，属于气象模型当前场，不是地面气象站实测值。</div>
+  <div class="row-fields" style="margin-top:10px"><button class="small" id="refreshWeather">刷新天气</button></div>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><div><h3>星空观测</h3>
+    <div class="sub">恒星、星座、大气与地景由真实引擎渲染；本产品只管理状态与交互。</div>
+  </div><span class="tag" id="starCount">引擎状态：未载入</span></div>
+  <div class="layer-toggles" id="layerToggles">
+    <button class="small" data-layer="atmosphere" aria-pressed="true">大气</button>
+    <button class="small" data-layer="landscape" aria-pressed="true">地景</button>
+    <button class="small" data-layer="constellations" aria-pressed="true">星座连线</button>
+    <button class="small" data-layer="equatorialGrid" aria-pressed="false">赤道网格</button>
+    <button class="small" data-layer="azimuthalGrid" aria-pressed="false">地平网格</button>
+    <button class="small" data-layer="planets" aria-pressed="true">太阳系天体</button>
+  </div>
+  <div class="side-row"><span>视野中心</span><span id="skyCenter">—</span></div>
+  <div class="side-row"><span>星图数据</span><span>Stellarium Web Engine（需本地产物）</span></div>
+  <div class="notice warn" id="engineNotice">引擎产物缺失时，本区域保持为空并明确提示；不会显示伪造星点，也不会加载官方网站 iframe。</div>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><div><h3>时间探索</h3>
+    <div class="sub">所有时间变化都会同步到引擎观察者时钟。</div>
+  </div><span class="status" id="timeStatus">现实此刻</span></div>
+  <div class="controller">
+    <div><div class="time" id="timeValue">—</div><div class="timehint" id="timeHint">默认跟随设备当前时间</div></div>
+    <div class="controls">
+      <button class="small" id="minusDay">− 1天</button>
+      <button class="small" id="plusDay">＋ 1天</button>
+      <button class="small" id="pauseTime">暂停</button>
+      <button class="btn primary" id="returnNow">回到现实此刻</button>
+    </div>
+  </div>
+  <input class="range" type="range" id="timeRange" min="-180" max="180" value="0" step="1">
+  <div class="range-labels"><span>过去 180 天</span><span>现实此刻</span><span>未来 180 天</span></div>
+  <div class="row-fields">
+    <label class="field">指定日期与时间<input id="dateInput" type="datetime-local"></label>
+    <button class="small" id="applyDate">应用时间</button>
+    <label class="field">倍率<select id="speedSelect">
+      <option value="1">1×</option><option value="60">60×</option>
+      <option value="3600">3600×</option><option value="86400">86400×（1天/秒）</option>
+    </select></label>
+    <button class="small" id="playTime">▶ 自动演示</button>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><div><h3>观察方向</h3>
+    <div class="sub">方位与仰角映射为引擎的 yaw / pitch；缩放映射为 fov。</div>
+  </div><span class="tag" id="directionTag">方位 0° · 仰角 20°</span></div>
+  <div class="row-fields">
+    <label class="field">水平朝向 / 方位角<input type="range" id="azimuth" min="0" max="359" value="0"></label>
+    <label class="field">抬头 / 仰角<input type="range" id="altitudeAngle" min="-10" max="90" value="20"></label>
+    <label class="field">视野 / FOV<input type="range" id="fovRange" min="20" max="120" value="90"></label>
+  </div>
+  <div class="row-fields" style="margin-top:10px">
+    <button class="small" id="compassBtn">启用设备指南针</button>
+    <button class="small" id="fullscreenBtn">全屏</button>
+  </div>
+  <div class="notice">指南针读数受设备校准和磁场干扰影响；方向传感器仅在支持的浏览器与安全环境中可用。</div>
+</section>
+
+</main><aside class="side">
+
+<section class="panel"><h3>观测地点</h3>
+  <div class="sub">启动时尝试真实定位；失败时请手动选择或输入坐标。</div>
+  <div class="field" style="margin-top:12px">快速切换地点
+    <select id="placePreset">
+      <option value="">— 请选择 —</option>
+      <option value="1.3521,103.8198,15,Singapore">新加坡 · Singapore</option>
+      <option value="39.9042,116.4074,43,Beijing">北京 · Beijing</option>
+      <option value="31.2304,121.4737,4,Shanghai">上海 · Shanghai</option>
+      <option value="23.1291,113.2644,21,Guangzhou">广州 · Guangzhou</option>
+      <option value="28.2282,112.9388,60,Changsha">长沙 · Changsha</option>
+      <option value="35.6762,139.6503,40,Tokyo">东京 · Tokyo</option>
+      <option value="51.5072,-0.1276,11,London">伦敦 · London</option>
+      <option value="40.7128,-74.006,10,New York">纽约 · New York</option>
+    </select>
+  </div>
+  <div class="place-fields">
+    <label class="field">纬度<input type="number" id="lat" min="-90" max="90" step="0.0001" value=""></label>
+    <label class="field">经度<input type="number" id="lon" min="-180" max="180" step="0.0001" value=""></label>
+    <label class="field">海拔（米）<input type="number" id="elev" min="-500" max="9000" value="0"></label>
+    <label class="field">地点名称<input type="text" id="placeName" value=""></label>
+  </div>
+  <div class="row-fields"><button class="btn primary" id="applyPlace">应用地点</button>
+    <button class="small" id="locateBtn">⌖ 获取我的位置</button></div>
+  <div class="side-row" style="margin-top:12px"><span>当前地点</span><span id="placeLabel">等待定位</span></div>
+  <div class="side-row"><span>坐标</span><span id="coordinateLabel">—</span></div>
+  <div class="side-row"><span>海拔</span><span id="elevationLabel">—</span></div>
+</section>
+
+<section class="panel"><h3>现实校准器</h3>
+  <div class="sub">二十四节气按太阳视黄经交接时刻计算，不使用固定公历日期。</div>
+  <div class="side-stat" id="dateLabel">—</div>
+  <div class="side-row"><span>当前节气</span><span id="termLabel">—</span></div>
+  <div class="side-row"><span>下一节气</span><span id="nextTermLabel">—</span></div>
+  <div class="side-row"><span>交接时刻</span><span id="termTimeLabel">—</span></div>
+  <div class="side-row"><span>太阳视黄经</span><span id="longitudeLabel">—</span></div>
+  <div class="side-row"><span>当地时间</span><span id="clockLabel">—</span></div>
+  <div class="side-row"><span>观察状态</span><span id="syncLabel">—</span></div>
+</section>
+
+<section class="panel"><h3>变化之理 · 阴阳</h3>
+  <div class="side-stat" style="font-size:19px" id="yinYang">昼夜消长</div>
+  <p class="note" id="yinText">阴阳是理解明暗、寒暑、动静变化的东方认知框架，不是天文物理量。</p>
+  <div class="side-row"><span>太阳与地平线</span><span id="horizonState">—</span></div>
+</section>
+
+<section class="panel"><h3>数据与边界</h3>
+  <p class="note">太阳、月亮位置与月相来自 Astronomy Engine；节气交接时刻由太阳视黄经求根得到；星空由本地 Stellarium Web Engine 渲染（需先完成编译）。天气来自 Open-Meteo 气象模型，不是实时卫星云图。理论位于地平线上方不等于肉眼可见。</p>
+  <div class="side-row"><span>星空渲染</span><span id="engineSource">未载入</span></div>
+  <div class="side-row"><span>星历来源</span><span>Astronomy Engine 2.1.19</span></div>
+  <div class="side-row"><span>天气数据</span><span>Open-Meteo 模型</span></div>
+  <div class="side-row"><span>定位权限</span><span id="permissionLabel">等待请求</span></div>
+</section>
+
+</aside></div>
+<div class="footer">宇宙万象时钟 · V0.7 · 真实引擎集成骨架 · 未完成阶段 C–E</div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
+<script type="module" src="./src/main.js"></script>
+</body></html>

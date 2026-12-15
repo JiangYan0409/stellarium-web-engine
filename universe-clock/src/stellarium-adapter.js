@@ -1,0 +1,190 @@
+// Stellarium Web Engine 适配层
+// 只使用 docs/03 中已核实的真实 API。不猜测、不降级为伪造星点。
+//
+// 目录约定（以实际编译产物为准）：
+//   public/engine/stellarium-web-engine.js
+//   public/engine/stellarium-web-engine.wasm
+//   public/skydata/            <- 复制自 apps/test-skydata/
+
+const ENGINE_JS = './public/engine/stellarium-web-engine.js';
+const ENGINE_WASM = './public/engine/stellarium-web-engine.wasm';
+const SKYDATA = './public/skydata/';
+
+function absolute(path) {
+  return new URL(path, document.baseURI).href;
+}
+
+async function exists(url) {
+  try {
+    const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+    return res.ok;
+  } catch (_) {
+    return false;
+  }
+}
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error('无法加载引擎脚本: ' + src));
+    document.head.appendChild(s);
+  });
+}
+
+export class StellariumAdapter {
+  constructor({ canvas, onStatus }) {
+    this.canvas = canvas;
+    this.stel = null;
+    this.onStatus = onStatus || (() => {});
+    this.unsubscribe = null;
+    this.ready = false;
+  }
+
+  status(state, detail = '') {
+    this.onStatus(state, detail);
+  }
+
+  async preflight() {
+    const jsOk = await exists(absolute(ENGINE_JS));
+    const wasmOk = await exists(absolute(ENGINE_WASM));
+    const dataOk = await exists(absolute(SKYDATA + 'stars/base/properties'));
+
+    const missing = [];
+    if (!jsOk) missing.push('public/engine/stellarium-web-engine.js');
+    if (!wasmOk) missing.push('public/engine/stellarium-web-engine.wasm');
+    if (!dataOk) missing.push('public/skydata/stars/base');
+
+    if (missing.length) {
+      this.status('missing', missing);
+      return false;
+    }
+    return true;
+  }
+
+  async init() {
+    if (!(await this.preflight())) return false;
+
+    this.status('loading');
+    try {
+      if (typeof window.StelWebEngine !== 'function') {
+        await loadScript(absolute(ENGINE_JS));
+      }
+      if (typeof window.StelWebEngine !== 'function') {
+        throw new Error('引擎脚本已加载但未导出 StelWebEngine');
+      }
+
+      this.resize();
+
+      await new Promise((resolve, reject) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (!settled) { settled = true; reject(new Error('引擎初始化超时')); }
+        }, 30000);
+
+        window.StelWebEngine({
+          wasmFile: absolute(ENGINE_WASM),
+          canvas: this.canvas,
+          translateFn: (_domain, str) => str,
+          onReady: (stel) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            this.stel = stel;
+            this.addDataSources();
+            this.ready = true;
+            resolve();
+          }
+        });
+      });
+
+      this.status('ready');
+      return true;
+    } catch (err) {
+      this.status('error', err && err.message ? err.message : String(err));
+      return false;
+    }
+  }
+
+  addDataSources() {
+    const stel = this.stel;
+    const core = stel.core;
+    const base = absolute(SKYDATA);
+    // 官方示例明确要求绝对 URL（Emscripten 对相对 URL 支持不完整）
+    // URL 与 key 均取自该构建配套项目的真实调用（Russell0014/stellarium-stile）。
+    // 注意：这份构建的数据目录分层为 stars/minimal、dso/base，而不是官方旧示例的 stars。
+    const sources = [
+      // 使用完整星表 base：minimal 缺少星座连线所需的 HIP 亮星（实测出现大量
+      // "Cannot find line star HIP xxx" 404）。base 含 Norder0/1 完整索引。
+      [() => core.stars.addDataSource({ url: base + 'stars/base', key: 'base' })],
+      [() => core.skycultures.addDataSource({ url: base + 'skycultures/western', key: 'western' })],
+      [() => core.landscapes.addDataSource({ url: base + 'landscapes/guereins', key: 'guereins' })],
+      [() => core.planets.addDataSource({ url: base + 'surveys/sso/moon', key: 'moon' })],
+      [() => core.planets.addDataSource({ url: base + 'surveys/sso/sun', key: 'sun' })],
+      [() => core.planets.addDataSource({ url: base + 'surveys/sso/moon', key: 'default' })],
+      [() => core.comets.addDataSource({ url: base + 'CometEls.txt', key: 'mpc_comets' })],
+      [() => core.minor_planets.addDataSource({ url: base + 'mpcorb.dat', key: 'mpc_asteroids' })],
+      [() => core.satellites.addDataSource({ url: base + 'tle_satellite.jsonl.gz', key: 'jsonl/sat' })]
+    ];
+    for (const [fn] of sources) {
+      try { fn(); }
+      catch (err) { console.warn('[adapter] data source failed', err); }
+    }
+    try { core.skycultures.current_id = 'western'; } catch (_) {}
+  }
+
+  // 把统一状态映射到已确认存在的引擎属性
+  sync(state, date) {
+    if (!this.ready || !this.stel) return;
+    const core = this.stel.core;
+    const o = core.observer; // 官方构建中 core.observer 为权威对象（Module.observer 只是别名）
+    const D2R = this.stel.D2R;
+
+    try {
+      o.utc = this.stel.date2MJD(date.getTime()); // 注意：date2MJD 接收毫秒时间戳
+      if (state.observer.lat != null) {
+        o.latitude = state.observer.lat * D2R;
+        o.longitude = state.observer.lon * D2R;
+        o.elevation = state.observer.elev || 0;
+      }
+      o.yaw = state.view.azimuth * D2R;
+      o.pitch = state.view.altitude * D2R;
+      core.fov = state.view.fov * D2R;
+
+      if (core.atmosphere) core.atmosphere.visible = state.display.atmosphere;
+      if (core.landscapes) core.landscapes.visible = state.display.landscape;
+      if (core.stars && state.display.stars != null) core.stars.visible = state.display.stars;
+      if (core.planets && state.display.planets != null) core.planets.visible = state.display.planets;
+      if (core.constellations) {
+        core.constellations.lines_visible = state.display.constellations;
+        core.constellations.labels_visible = state.display.constellations;
+      }
+      if (core.lines && core.lines.equatorial) core.lines.equatorial.visible = state.display.equatorialGrid;
+      if (core.lines && core.lines.azimuthal) core.lines.azimuthal.visible = state.display.azimuthalGrid;
+    } catch (err) {
+      console.error('[adapter] sync failed', err);
+    }
+  }
+
+  resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, this.canvas.clientWidth);
+    const h = Math.max(1, this.canvas.clientHeight);
+    const nw = Math.round(w * dpr);
+    const nh = Math.round(h * dpr);
+    if (this.canvas.width !== nw || this.canvas.height !== nh) {
+      this.canvas.width = nw;
+      this.canvas.height = nh;
+    }
+    // 未发现公开 resize API：画布尺寸变化后由引擎下一帧读取。
+    // 此项需实测确认，不声称已由引擎处理。
+  }
+
+  // 源码未提供公开 destroy()；这里只断开产品侧引用。
+  detach() {
+    this.ready = false;
+    this.stel = null;
+    if (this.unsubscribe) this.unsubscribe();
+  }
+}
