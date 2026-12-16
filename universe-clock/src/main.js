@@ -11,7 +11,8 @@ import { StellariumAdapter } from './stellarium-adapter.js';
 import { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear, quarterTerms, engineStatus } from './astronomy.js';
 import { termDetails, phenology } from './solar-terms.js';
 import { seasonDetails, SEASON_NOTE } from './seasons.js';
-import { subsolarPoint, earthOrbit, subsolarZone } from './earth-sun.js';
+import { subsolarPoint, subsolarZone } from './earth-sun.js';
+import { earthMoonSunGeometry, orbitPath, seasonPositions, litRegionPath } from './earth-moon-sun.js';
 import { fetchCurrentWeather, renderWeather, clearWeather } from './weather.js';
 import { lookDirection, OrientationSmoother } from './orientation.js';
 import { buildDetails, explainBrightness, brightnessRatio } from './object-details.js';
@@ -233,22 +234,79 @@ function renderEasternSystem(d) {
     $('subsolarLat').textContent = $('subsolarLon').textContent = $('subsolarZone').textContent = '—';
   }
 
-  // 地球公转位置
-  const orb = earthOrbit(d);
+  // 真实日-地-月位置示意（黄道面俯视）
+  renderEarthMoonSun(d);
+}
+
+// 真实日地月示意图：位置/距离/月相来自 Astronomy Engine，天体大小与月球轨道半径放大以便观察。
+function renderEarthMoonSun(d) {
+  const year = d.getUTCFullYear();
+  const cx = 120, cy = 120;
+
+  // 真实轨道椭圆（太阳在焦点）+ 近日点/远日点
+  const orb = orbitPath(year, { cx, cy });
   if (orb) {
-    $('earthHelioLon').textContent = norm360(orb.heliocentricLongitude).toFixed(2) + '°';
-    $('earthDistance').textContent = `${orb.distanceAU.toFixed(4)} AU（约 ${Math.round(orb.distanceKm).toLocaleString('zh-CN')} km）`;
-    // 日心黄经 0° 位于图中左方（春分：直射点北移、地球在黄经180°对应此示意）→
-    // 用太阳视黄经定位地球：春分太阳黄经0°时地球在图的下方偏移，取 angle = helioLon 映射到圆周。
-    // SVG 中心 (105,105)，半径 82；角度 0 放在右侧，逆时针为黄经增加方向。
-    const ang = orb.heliocentricLongitude * Math.PI / 180;
-    const cx = 105 + 82 * Math.cos(ang);
-    const cy = 105 - 82 * Math.sin(ang);
-    $('earthDot').setAttribute('cx', cx.toFixed(2));
-    $('earthDot').setAttribute('cy', cy.toFixed(2));
+    $('orbitPath').setAttribute('d', orb.path);
+    const fmtMD = dt => new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(dt);
+    $('orbitPeri').textContent = `${orb.perihelion.rAU.toFixed(4)} AU（${fmtMD(orb.perihelion.date)}）`;
+    $('orbitAphe').textContent = `${orb.aphelion.rAU.toFixed(4)} AU（${fmtMD(orb.aphelion.date)}）`;
+    $('orbitApsides').innerHTML =
+      `<circle cx="${orb.perihelion.x.toFixed(1)}" cy="${orb.perihelion.y.toFixed(1)}" r="2" fill="#d9bd86"/>`
+      + `<circle cx="${orb.aphelion.x.toFixed(1)}" cy="${orb.aphelion.y.toFixed(1)}" r="2" fill="#8fcbd2"/>`;
   } else {
-    $('earthHelioLon').textContent = $('earthDistance').textContent = '—';
+    $('orbitPath').setAttribute('d', '');
+    $('orbitApsides').innerHTML = '';
+    $('orbitPeri').textContent = $('orbitAphe').textContent = '—';
   }
+
+  // 二分二至：按真实交接时刻的日心位置标记（证实冬至在上、夏至在下）
+  const terms = seasonPositions(year, { cx, cy });
+  if (terms) {
+    $('orbitTerms').innerHTML = terms.map(s => {
+      // 标签沿径向放到轨道外侧，避免与地球/地轴重叠
+      const dx = s.x - cx, dy = s.y - cy;
+      const len = Math.hypot(dx, dy) || 1;
+      const lx = cx + dx / len * 106;
+      const ly = cy + dy / len * 106 + (Math.abs(dy) < 1 ? 3 : 0);
+      const anchor = dx < -1 ? 'end' : (dx > 1 ? 'start' : 'middle');
+      return `<line x1="${cx}" y1="${cy}" x2="${s.x.toFixed(1)}" y2="${s.y.toFixed(1)}" stroke="#2b3f51" stroke-width="0.6" stroke-dasharray="2 4"/>`
+        + `<circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="1.8" fill="#91a2b4"/>`
+        + `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" font-size="8" fill="#91a2b4" text-anchor="${anchor}">${s.name}</text>`;
+    }).join('');
+  } else {
+    $('orbitTerms').innerHTML = '';
+  }
+
+  // 当前时刻的地-月几何
+  const g = earthMoonSunGeometry(d, { cx, cy });
+  if (!g) {
+    $('earthHelioLon').textContent = $('earthDistance').textContent = '—';
+    $('moonLon').textContent = $('moonDistance').textContent = $('moonPhase').textContent = '—';
+    ['earthGroup', 'moonGroup'].forEach(id => $(id).setAttribute('visibility', 'hidden'));
+    return;
+  }
+  ['earthGroup', 'moonGroup'].forEach(id => $(id).setAttribute('visibility', 'visible'));
+
+  $('earthHelioLon').textContent = g.earth.lon.toFixed(2) + '°';
+  $('earthDistance').textContent = `${g.earth.rAU.toFixed(4)} AU（约 ${Math.round(g.earth.distKm).toLocaleString('zh-CN')} km）`;
+  $('moonLon').textContent = g.moon.lon.toFixed(2) + '°（黄纬 ' + (g.moon.lat >= 0 ? '+' : '') + g.moon.lat.toFixed(2) + '°）';
+  $('moonDistance').textContent = Math.round(g.moon.distKm).toLocaleString('zh-CN') + ' km';
+  const phaseName = g.moon.phaseAngle < 15 || g.moon.phaseAngle > 345 ? '朔（新月）'
+    : (Math.abs(g.moon.phaseAngle - 180) < 15 ? '望（满月）'
+    : (g.moon.phaseAngle < 180 ? '盈' : '亏'));
+  $('moonPhase').textContent = `${phaseName} · ${(g.moon.illum * 100).toFixed(0)}%`;
+
+  // 地球定位 + 昼夜半球（受照方向指向太阳；俯视下晨昏线过圆心，k=0）
+  $('earthGroup').setAttribute('transform', `translate(${g.earth.x.toFixed(2)} ${g.earth.y.toFixed(2)})`);
+  $('earthLit').setAttribute('d', litRegionPath(0, 0, 7, g.sunDirFromEarth, 0));
+  // 地轴北端在黄道面投影方向恒定（不随公转改变），随地球平移但永不旋转
+  $('earthAxis').setAttribute('transform', `translate(0 0) rotate(0)`);
+
+  // 月球定位：围绕地球的显示轨道（半径放大）+ 昼夜半球
+  $('moonOrbit').setAttribute('cx', g.earth.x.toFixed(2));
+  $('moonOrbit').setAttribute('cy', g.earth.y.toFixed(2));
+  $('moonGroup').setAttribute('transform', `translate(${g.moon.x.toFixed(2)} ${g.moon.y.toFixed(2)})`);
+  $('moonLit').setAttribute('d', litRegionPath(0, 0, 3.6, g.moon.sunDir, 0));
 }
 
 // 阴阳消长年曲线 V0.9.6：自适应纵轴 + 阴阳双色填充 + 二分二至 + 今日浮窗

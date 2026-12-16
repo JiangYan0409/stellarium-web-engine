@@ -217,5 +217,41 @@ section('设备朝向跟随（方位 + 仰角）');
   ok('解释无中英混杂 "partly"', !exp.includes('partly'));
 }
 
+// --- 真实日地月几何（earth-moon-sun.js，V0.9.7）---
+{
+  const ems = await import('../src/earth-moon-sun.js');
+  const d = new Date('2026-12-16T00:00:00Z');
+  const g = ems.earthMoonSunGeometry(d, { cx: 120, cy: 120 });
+  ok('日地月几何可用', !!g && g.valid);
+  ok('地球日心黄经 0-360', g.earth.lon >= 0 && g.earth.lon < 360);
+  ok('日地距离在近日/远日点之间', g.earth.rAU > 0.98 && g.earth.rAU < 1.02, String(g.earth.rAU));
+  ok('地球位置落在轨道半径上', Math.abs(Math.hypot(g.earth.x - 120, g.earth.y - 120) - 92 * g.earth.rAU) < 0.5);
+  ok('月球地心黄经真实(0-360)', g.moon.lon >= 0 && g.moon.lon < 360);
+  ok('月地距离真实(35-41万km)', g.moon.distKm > 350000 && g.moon.distKm < 410000, String(Math.round(g.moon.distKm)));
+  ok('月球照亮比例 0-1', g.moon.illum >= 0 && g.moon.illum <= 1);
+  ok('地轴投影方向恒定向上', g.axisNorthDir.x === 0 && g.axisNorthDir.y === -1);
+  ok('受照方向指向太阳(单位向量)', Math.abs(Math.hypot(g.sunDirFromEarth.x, g.sunDirFromEarth.y) - 1) < 1e-6);
+  // 二分二至日心方位：冬至黄经90°(上)、夏至270°(下)、春分180°(左)、秋分0°/360°(右)
+  const st = ems.seasonPositions(2026, { cx: 120, cy: 120 });
+  ok('二分二至四点齐全', st && st.length === 4);
+  const winter = st.find(s => s.name === '冬至');
+  const summer = st.find(s => s.name === '夏至');
+  const spring = st.find(s => s.name === '春分');
+  const autumn = st.find(s => s.name === '秋分');
+  ok('冬至在上(黄经≈90°)', Math.abs(winter.helioLon - 90) < 1 && winter.y < 40, `${winter.helioLon.toFixed(1)}° y=${winter.y.toFixed(1)}`);
+  ok('夏至在下(黄经≈270°)', Math.abs(summer.helioLon - 270) < 1 && summer.y > 200, `${summer.helioLon.toFixed(1)}° y=${summer.y.toFixed(1)}`);
+  ok('春分在左(黄经≈180°)', Math.abs(spring.helioLon - 180) < 1 && spring.x < 40);
+  ok('秋分在右(黄经≈0°)', (autumn.helioLon < 1 || autumn.helioLon > 359) && autumn.x > 200);
+  // 轨道椭圆：近日 < 1 AU < 远日点，且近日在1月初、远日在7月初
+  const orb = ems.orbitPath(2026, { cx: 120, cy: 120 });
+  ok('近日点距离<1AU', orb.perihelion.rAU < 1 && orb.perihelion.rAU > 0.98, orb.perihelion.rAU.toFixed(4));
+  ok('远日点距离>1AU', orb.aphelion.rAU > 1 && orb.aphelion.rAU < 1.02, orb.aphelion.rAU.toFixed(4));
+  ok('近日点在1月初', orb.perihelion.date.getUTCMonth() === 0, orb.perihelion.date.toISOString().slice(0, 10));
+  ok('远日点在7月初', orb.aphelion.date.getUTCMonth() === 6, orb.aphelion.date.toISOString().slice(0, 10));
+  // 昼夜半球路径生成（k=0 恰好半月）
+  const lit = ems.litRegionPath(0, 0, 7, { x: 0, y: 1 }, 0);
+  ok('昼夜半球路径非空闭合', lit.startsWith('M') && lit.endsWith('Z') && lit.length > 100);
+}
+
 console.log(`\n===== 结果：${pass} 通过 / ${fail} 失败 =====`);
 process.exit(fail ? 1 : 0);

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#08111d">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308111d'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23d9c9a3' stroke-width='1.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23d9c9a3'/%3E%3C/svg%3E">
-<title>宇宙万象时钟 · V0.9.6 阴阳消长年曲线重设计</title>
+<title>宇宙万象时钟 · V0.9.7 真实日地月位置示意图</title>
 <link rel="stylesheet" href="./styles.css">
 <style>
 /* V0.7 新增：引擎画布与状态覆盖层（沿用 V0.5 配色变量） */
@@ -30,10 +30,11 @@
 .season-info .season-meta{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.6}
 .season-progress{height:4px;border-radius:4px;background:#2a3c4d;margin-top:8px;overflow:hidden}
 .season-progress i{display:block;height:100%;background:linear-gradient(90deg,var(--gold),var(--cyan));width:0}
-.orbit-wrap{display:flex;gap:16px;flex-wrap:wrap;align-items:center;justify-content:center}
-.orbit-svg{width:210px;height:210px;flex:0 0 210px}
-.orbit-legend{font-size:11px;color:var(--muted);line-height:1.9;min-width:180px}
+.orbit-wrap{display:flex;gap:18px;flex-wrap:wrap;align-items:center;justify-content:center}
+.orbit-svg{width:240px;height:240px;flex:0 0 240px}
+.orbit-legend{font-size:11px;color:var(--muted);line-height:1.85;min-width:210px}
 .orbit-legend b{color:var(--text);font-weight:500}
+.orbit-legend .sep{height:1px;background:var(--line);margin:6px 0}
 .yy-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}
 .yy-kpi{background:#0c1926;border:1px solid var(--line);border-radius:12px;padding:8px 10px;min-width:0}
 .yy-kpi span{display:block;font-size:10px;color:var(--muted);letter-spacing:.03em}
@@ -141,27 +142,52 @@
   </div>
 
   <div class="orbit-wrap">
-    <svg class="orbit-svg" viewBox="0 0 210 210" aria-label="地球公转位置示意">
-      <circle cx="105" cy="105" r="82" fill="none" stroke="#2b3f51" stroke-width="1"/>
-      <circle cx="105" cy="105" r="10" fill="#e4ca98" opacity=".9"/>
-      <text x="105" y="109" text-anchor="middle" font-size="9" fill="#171916">日</text>
-      <g font-size="9" fill="#91a2b4">
-        <text x="105" y="16" text-anchor="middle">夏至</text>
-        <text x="196" y="108" text-anchor="end">秋分</text>
-        <text x="105" y="204" text-anchor="middle">冬至</text>
-        <text x="14" y="108">春分</text>
+    <svg class="orbit-svg" viewBox="-12 -6 264 258" aria-label="真实日地月位置示意图（黄道面俯视）">
+      <defs>
+        <radialGradient id="sunGlow"><stop offset="0%" stop-color="#fff3cf"/><stop offset="60%" stop-color="#e4ca98"/><stop offset="100%" stop-color="#b8913f"/></radialGradient>
+      </defs>
+      <!-- 真实轨道：逐日采样太阳地心向量取反得到的椭圆，太阳位于焦点 -->
+      <path id="orbitPath" d="" fill="none" stroke="#33506a" stroke-width="1"/>
+      <g id="orbitApsides"></g>
+      <g id="orbitTerms"></g>
+      <!-- 月球轨道（显示半径已放大，便于观察） -->
+      <circle id="moonOrbit" cx="120" cy="120" r="26" fill="none" stroke="#6d8598" stroke-width="0.6" stroke-dasharray="2 3" opacity="0.5"/>
+      <!-- 太阳（位于轨道焦点） -->
+      <circle cx="120" cy="120" r="12" fill="url(#sunGlow)" opacity="0.25"/>
+      <circle cx="120" cy="120" r="7.5" fill="url(#sunGlow)"/>
+      <text x="120" y="123" text-anchor="middle" font-size="8" fill="#2a2110">日</text>
+      <!-- 地球：真实位置 + 昼夜半球 + 固定指向的地轴 -->
+      <g id="earthGroup">
+        <circle id="earthDark" r="7" fill="#1b3346" stroke="#8fcbd2" stroke-width="0.8"/>
+        <path id="earthLit" d="" fill="#8fcbd2" fill-opacity="0.85"/>
+        <g id="earthAxis">
+          <line x1="0" y1="9" x2="0" y2="-9" stroke="#dfe8f0" stroke-width="1.2"/>
+          <path d="M0 -10 l-2.2 3.4 l4.4 0 Z" fill="#dfe8f0"/>
+          <text x="0" y="-12" text-anchor="middle" font-size="7" fill="#c8d6e4">N</text>
+        </g>
       </g>
-      <circle id="earthDot" cx="105" cy="23" r="6" fill="#8fcbd2" stroke="#edf2f6" stroke-width="1"/>
+      <!-- 月球：真实地心黄经方向，昼夜半球按受照方向 -->
+      <g id="moonGroup">
+        <circle id="moonDark" r="3.6" fill="#202d39" stroke="#cfd8e2" stroke-width="0.6"/>
+        <path id="moonLit" d="" fill="#e8eef5" fill-opacity="0.9"/>
+      </g>
     </svg>
     <div class="orbit-legend">
       <div>太阳直射纬度：<b id="subsolarLat">—</b></div>
       <div>太阳直射经度：<b id="subsolarLon">—</b></div>
       <div>直射地物候带：<b id="subsolarZone">—</b></div>
+      <div class="sep"></div>
       <div>地球日心黄经：<b id="earthHelioLon">—</b></div>
       <div>日地距离：<b id="earthDistance">—</b></div>
+      <div>轨道近日点：<b id="orbitPeri">—</b></div>
+      <div>轨道远日点：<b id="orbitAphe">—</b></div>
+      <div class="sep"></div>
+      <div>月球地心黄经：<b id="moonLon">—</b></div>
+      <div>月地距离：<b id="moonDistance">—</b></div>
+      <div>月相（照亮）：<b id="moonPhase">—</b></div>
     </div>
   </div>
-  <div class="curve-note">地球位置为日心黄经示意（太阳视黄经 +180°），非按比例轨道；直射点经纬度由太阳赤经、赤纬与恒星时严格推算。</div>
+  <div class="curve-note">从黄道北极俯视的日心视角：地球位置、日地距离、月球地心黄经、月球距离与月相、轨道椭圆与二分二至/近日远日点，均由 Astronomy Engine 真实历表计算。地球与月球的<strong>昼夜半球</strong>按阳光照射方向绘制，<strong>地轴指向</strong>在公转中保持不变（N 为北，四季成因）。为便于观察，天体圆点大小与月球轨道半径做了放大，非真实比例；二分二至标记按真实交接时刻定位（冬至在上、夏至在下）。</div>
 </section>
 
 <!-- 阶段D：阴阳消长长期曲线 -->
@@ -386,7 +412,7 @@
 </section>
 
 </aside></div>
-<div class="footer">宇宙万象时钟 · V0.9.6 · 阶段 A–E 完成 · 阴阳消长年曲线重设计 + 星体详情</div>
+<div class="footer">宇宙万象时钟 · V0.9.7 · 阶段 A–E 完成 · 真实日地月位置 + 阴阳年曲线 + 星体详情</div>
 </div>
 <div class="toast" id="toast"></div>
 
