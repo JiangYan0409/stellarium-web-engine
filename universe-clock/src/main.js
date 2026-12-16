@@ -1,10 +1,10 @@
-// 宇宙万象时钟 V0.9.9 —— 产品主控
+// 宇宙万象时钟 V1.0.0 —— 产品主控
 // 职责：UI 事件 -> universeState -> Adapter / 数据模块；不直接调用引擎内部 API。
 // 版本标记：供 index.html 的版本错配自检读取，确认加载的是当前脚本而非旧缓存。
 // 模块 import 是提升执行的，本文件顶层代码一旦跑到就说明新脚本已生效，
 // 主动收起可能已被定时器提前弹出的"旧脚本"提示（自检定时器可能早于模块加载完成）。
-try { window.__UC_LOADED_VERSION = '0.9.9'; } catch (_) {}
-if (window.__UC_LOADED_VERSION === '0.9.9') {
+try { window.__UC_LOADED_VERSION = '1.0.0'; } catch (_) {}
+if (window.__UC_LOADED_VERSION === '1.0.0') {
   try {
     var _sn = document.getElementById('staleNotice');
     if (_sn) _sn.style.display = 'none';
@@ -16,16 +16,16 @@ import {
   setLive, setExplore, shiftTime, setObserver, setView, setDisplay,
   setBortle, bortleToMag,
   loadPersistedObserver, restoreObserver
-} from './state.js?v=0.9.9';
-import { StellariumAdapter } from './stellarium-adapter.js?v=0.9.9';
-import { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear, quarterTerms, engineStatus } from './astronomy.js?v=0.9.9';
-import { termDetails, phenology } from './solar-terms.js?v=0.9.9';
-import { seasonDetails, SEASON_NOTE } from './seasons.js?v=0.9.9';
-import { subsolarPoint, subsolarZone } from './earth-sun.js?v=0.9.9';
-import { earthMoonSunGeometry, orbitPath, seasonPositions, litRegionPath } from './earth-moon-sun.js?v=0.9.9';
-import { fetchCurrentWeather, renderWeather, clearWeather } from './weather.js?v=0.9.9';
-import { lookDirection, OrientationSmoother } from './orientation.js?v=0.9.9';
-import { buildDetails, explainBrightness, brightnessRatio } from './object-details.js?v=0.9.9';
+} from './state.js?v=1.0.0';
+import { StellariumAdapter } from './stellarium-adapter.js?v=1.0.0';
+import { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear, quarterTerms, engineStatus } from './astronomy.js?v=1.0.0';
+import { termDetails, phenology } from './solar-terms.js?v=1.0.0';
+import { seasonDetails, SEASON_NOTE } from './seasons.js?v=1.0.0';
+import { subsolarPoint, subsolarZone } from './earth-sun.js?v=1.0.0';
+import { earthMoonSunGeometry, orbitPath, seasonPositions, litRegionPath } from './earth-moon-sun.js?v=1.0.0';
+import { fetchCurrentWeather, renderWeather, clearWeather } from './weather.js?v=1.0.0';
+import { lookDirection, OrientationSmoother } from './orientation.js?v=1.0.0';
+import { buildDetails, explainBrightness, brightnessRatio } from './object-details.js?v=1.0.0';
 
 const $ = id => document.getElementById(id);
 const DAY = 86400000;
@@ -162,14 +162,15 @@ function cell(label, value, note) {
 }
 
 function renderObjectDetails() {
-  if (!selectedObject) return;
+  // 详情由引擎当前 selection 驱动：无论通过下拉框还是直接点击画布选中，
+  // 只要引擎选中了天体就渲染，不再依赖下拉框赋值的 selectedObject。
   const raw = adapter.readSelection(bortleToMag(S.sky.bortle));
   const body = $('detailBody');
   const box = $('brightnessExplain');
   if (!raw || !body) {
-    if (body) body.innerHTML = '<div class="notice warn">该天体在引擎星表中不可用，未选择。</div>';
+    if (body) body.innerHTML = '<div class="notice">在星空中点击天体，或从下拉框选择，即可显示详情。视星等、视差、色指数、相位等为引擎真实读数；距离、绝对星等、温度为由真实量按标准公式推算。</div>';
     if (box) box.style.display = 'none';
-    $('detailStatus').textContent = '不可用';
+    $('detailStatus').textContent = '未选择';
     return;
   }
   const d = buildDetails(raw);
@@ -213,8 +214,44 @@ function selectObject(name) {
   const ok = adapter.selectByName(name);
   if (!ok) { toast('引擎星表中未找到该天体'); $('detailStatus').textContent = '未找到'; return; }
   selectedObject = name;
+  const _k = adapter.selectionKey();
+  lastSelectionKey = _k ? (_k.id || _k.name || '') : '';
   renderObjectDetails();
   toast('已选中 ' + ($('objectSelect').selectedOptions[0]?.textContent || name));
+}
+
+// 直接点击画布选中：引擎的 click 回调在此精简构建中不触发，因此轮询 core.selection。
+// 一旦 selection 与上次不同就重渲染详情，并把下拉框同步到匹配项（若列表中有）。
+let lastSelectionKey = '';
+function syncEngineSelection() {
+  if (!adapter.ready || !adapter.stel) return;
+  const key = adapter.selectionKey();
+  const sig = key ? (key.id || key.name || '') : '';
+  const sigStr = sig || '';
+  if (sig === lastSelectionKey) return;
+  lastSelectionKey = sigStr;
+  if (!key) {
+    selectedObject = '';
+    $('objectSelect').value = '';
+    $('detailStatus').textContent = '未选择';
+    $('brightnessExplain').style.display = 'none';
+    $('detailBody').innerHTML = '<div class="notice">在星空中点击天体，或从下拉框选择，即可显示详情。</div>';
+    return;
+  }
+  // 同步 selectedObject 供"对准/取消"按钮使用
+  selectedObject = key.id || key.name || '';
+  // 下拉框同步：优先按 name 匹配 option value，其次按 option 文本
+  const sel = $('objectSelect');
+  let matched = '';
+  for (const opt of sel.options) {
+    if (!opt.value) continue;
+    if (opt.value === key.name || opt.value === key.id ||
+        opt.textContent.includes(key.name) || (key.name && opt.textContent.toLowerCase().includes(key.name.toLowerCase()))) {
+      matched = opt.value; break;
+    }
+  }
+  sel.value = matched; // 列表外天体保留空值，但详情照常显示
+  renderObjectDetails();
 }
 
 // ---------- 东方时空系统（阶段D） ----------
@@ -911,6 +948,11 @@ async function boot() {
   // 引擎就绪后主动同步一次（含 Bortle 星等上限、视角、图层），
   // 避免初始加载瞬间仍显示引擎默认的 99 等无过滤星空。
   render(S, 'boot');
+
+  // 轮询引擎 selection：直接点击画布选中天体时，引擎会自行设置 core.selection，
+  // 但精简构建的 click 回调不触发，靠轮询把选中状态同步到详情面板。
+  syncEngineSelection();
+  setInterval(syncEngineSelection, 300);
 
   // 每秒刷新现实模式时间（探索模式保持冻结）
   setInterval(() => {

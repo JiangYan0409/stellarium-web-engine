@@ -8,7 +8,7 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308111d'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23d9c9a3' stroke-width='1.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23d9c9a3'/%3E%3C/svg%3E">
-<title>宇宙万象时钟 · V0.9.9 交互缓存修复</title>
+<title>宇宙万象时钟 · V1.0.0 点击选星与详情联动</title>
 <link rel="stylesheet" href="./styles.css">
 <style>
 /* V0.7 新增：引擎画布与状态覆盖层（沿用 V0.5 配色变量） */
@@ -433,7 +433,7 @@
 </section>
 
 </aside></div>
-<div class="footer">宇宙万象时钟 · V0.9.9 · 阶段 A–E 完成 · 日地月↔阴阳双向联动</div>
+<div class="footer">宇宙万象时钟 · V1.0.0 · 阶段 A–E 完成 · 日地月↔阴阳双向联动</div>
 </div>
 <div class="toast" id="toast"></div>
 <div class="stale-notice" id="staleNotice" style="display:none">
@@ -447,7 +447,7 @@
 <!-- 版本错配自检：脚本带 ?v= 版本参数绕过缓存；若 2.5s 后新脚本未报告加载，
      说明浏览器仍在使用旧缓存脚本（页面新、脚本旧的错配会导致交互全部失效），给出明确提示。 -->
 <script>
-  window.__UC_EXPECT_VERSION = '0.9.9';
+  window.__UC_EXPECT_VERSION = '1.0.0';
   setTimeout(function () {
     if (window.__UC_LOADED_VERSION !== window.__UC_EXPECT_VERSION) {
       var b = document.getElementById('staleNotice');
@@ -456,5 +456,5 @@
   }, 2500);
 </script>
 <script src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
-<script type="module" src="./src/main.js?v=0.9.9"></script>
+<script type="module" src="./src/main.js?v=1.0.0"></script>
 </body></html>

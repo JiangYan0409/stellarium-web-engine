@@ -229,6 +229,20 @@ export class StellariumAdapter {
     return true;
   }
 
+  // 读取引擎当前 selection 的稳定标识（用户直接点击画布时引擎会自行设置）。
+  // 无任何选中返回 null。用于产品层轮询"点击选中"并同步详情面板。
+  selectionKey() {
+    if (!this.ready || !this.stel) return null;
+    try {
+      const sel = this.stel.core.selection;
+      if (!sel) return null;
+      const id = (typeof sel.id === 'string' && sel.id) ? sel.id : null;
+      const des = (typeof sel.designations === 'function' ? sel.designations() : []) || [];
+      const name = des.find(x => /^NAME\s/i.test(x))?.replace(/^NAME\s+/i, '') || des[0] || null;
+      return { id, name, designations: des.slice(0, 12) };
+    } catch (_) { return null; }
+  }
+
   clearSelection() {
     if (!this.ready || !this.stel) return;
     // 引擎 TYPE_OBJ 属性：null/undefined 不清空，必须赋 0（官方 tests.js 行为）
