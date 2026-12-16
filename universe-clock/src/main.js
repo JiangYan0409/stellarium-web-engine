@@ -1,10 +1,10 @@
-// 宇宙万象时钟 V1.0.0 —— 产品主控
+// 宇宙万象时钟 V1.0.1 —— 产品主控
 // 职责：UI 事件 -> universeState -> Adapter / 数据模块；不直接调用引擎内部 API。
 // 版本标记：供 index.html 的版本错配自检读取，确认加载的是当前脚本而非旧缓存。
 // 模块 import 是提升执行的，本文件顶层代码一旦跑到就说明新脚本已生效，
 // 主动收起可能已被定时器提前弹出的"旧脚本"提示（自检定时器可能早于模块加载完成）。
-try { window.__UC_LOADED_VERSION = '1.0.0'; } catch (_) {}
-if (window.__UC_LOADED_VERSION === '1.0.0') {
+try { window.__UC_LOADED_VERSION = '1.0.1'; } catch (_) {}
+if (window.__UC_LOADED_VERSION === '1.0.1') {
   try {
     var _sn = document.getElementById('staleNotice');
     if (_sn) _sn.style.display = 'none';
@@ -16,16 +16,16 @@ import {
   setLive, setExplore, shiftTime, setObserver, setView, setDisplay,
   setBortle, bortleToMag,
   loadPersistedObserver, restoreObserver
-} from './state.js?v=1.0.0';
-import { StellariumAdapter } from './stellarium-adapter.js?v=1.0.0';
-import { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear, quarterTerms, engineStatus } from './astronomy.js?v=1.0.0';
-import { termDetails, phenology } from './solar-terms.js?v=1.0.0';
-import { seasonDetails, SEASON_NOTE } from './seasons.js?v=1.0.0';
-import { subsolarPoint, subsolarZone } from './earth-sun.js?v=1.0.0';
-import { earthMoonSunGeometry, orbitPath, seasonPositions, litRegionPath } from './earth-moon-sun.js?v=1.0.0';
-import { fetchCurrentWeather, renderWeather, clearWeather } from './weather.js?v=1.0.0';
-import { lookDirection, OrientationSmoother } from './orientation.js?v=1.0.0';
-import { buildDetails, explainBrightness, brightnessRatio } from './object-details.js?v=1.0.0';
+} from './state.js?v=1.0.1';
+import { StellariumAdapter } from './stellarium-adapter.js?v=1.0.1';
+import { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear, quarterTerms, engineStatus } from './astronomy.js?v=1.0.1';
+import { termDetails, phenology } from './solar-terms.js?v=1.0.1';
+import { seasonDetails, SEASON_NOTE } from './seasons.js?v=1.0.1';
+import { subsolarPoint, subsolarZone } from './earth-sun.js?v=1.0.1';
+import { earthMoonSunGeometry, orbitPath, seasonPositions, litRegionPath } from './earth-moon-sun.js?v=1.0.1';
+import { fetchCurrentWeather, renderWeather, clearWeather } from './weather.js?v=1.0.1';
+import { lookDirection, OrientationSmoother } from './orientation.js?v=1.0.1';
+import { buildDetails, explainBrightness, brightnessRatio } from './object-details.js?v=1.0.1';
 
 const $ = id => document.getElementById(id);
 const DAY = 86400000;
@@ -34,6 +34,39 @@ const YEAR_MS = 365.2422 * DAY;
 const yearStart = year => Date.UTC(year, 0, 1);
 const dayFraction = (ms, year) => Math.max(0, Math.min(1, (ms - yearStart(year)) / YEAR_MS));
 const dateFromFraction = (frac, year) => new Date(yearStart(year) + frac * YEAR_MS);
+
+// 阴阳曲线横向聚焦：只改变横轴时间窗口，不改变一年原始日长数据。
+const YY_X0 = 34, YY_X1 = 350;
+const YY_ZOOM_LEVELS = [1, 2, 4, 8, 16];
+const YY_ZOOM_LABELS = { 1: '全年', 2: '半年', 4: '一季度', 8: '一月', 16: '半月' };
+let yyZoom = 1;
+
+function yyTimeWindow(d) {
+  const year = d.getUTCFullYear();
+  const start = yearStart(year);
+  const span = YEAR_MS / yyZoom;
+  const center = Math.max(start + span / 2, Math.min(start + YEAR_MS - span / 2, d.getTime()));
+  const from = center - span / 2;
+  return { year, start, from, to: from + span, span };
+}
+
+function updateYYZoomUI() {
+  const label = $('yyZoomLabel');
+  if (label) label.textContent = YY_ZOOM_LABELS[yyZoom] || `${yyZoom}×`;
+  const out = $('yyZoomOut'), input = $('yyZoomIn');
+  if (out) out.disabled = yyZoom <= 1;
+  if (input) input.disabled = yyZoom >= YY_ZOOM_LEVELS[YY_ZOOM_LEVELS.length - 1];
+}
+
+function setYinYangZoom(direction) {
+  const i = YY_ZOOM_LEVELS.indexOf(yyZoom);
+  const next = Math.max(0, Math.min(YY_ZOOM_LEVELS.length - 1, i + direction));
+  const changed = YY_ZOOM_LEVELS[next] !== yyZoom;
+  yyZoom = YY_ZOOM_LEVELS[next];
+  updateYYZoomUI();
+  renderYinYangCurve(currentDate());
+  if (changed) toast('横向聚焦已切换为' + (YY_ZOOM_LABELS[yyZoom] || `${yyZoom}×`));
+}
 
 function toast(msg) {
   const t = $('toast');
@@ -152,6 +185,15 @@ async function updateWeather(force = false) {
 const KIND_LABEL = { star: '恒星', planet: '行星', moon: '卫星', sun: '恒星 · 太阳', dso: '深空天体', unknown: '天体' };
 let selectedObject = ''; // 当前选中的天体名（引擎 getObj 的 key）
 
+// “对准天体”是可逆的临时观察模式：对准前保存真实视野，时间推进时持续跟随目标；
+// 用户手动改方位/仰角或启用设备朝向后退出跟随，但仍保留“恢复真实视野”入口。
+const aimState = {
+  following: false,
+  name: '',
+  label: '',
+  restoreView: null
+};
+
 function mjdToDate(mjd) {
   if (!Number.isFinite(mjd)) return null;
   return new Date((mjd + 2400000.5 - 2440587.5) * 86400000);
@@ -252,6 +294,68 @@ function syncEngineSelection() {
   }
   sel.value = matched; // 列表外天体保留空值，但详情照常显示
   renderObjectDetails();
+}
+
+// ---------- 对准天体：可逆的临时观察模式 ----------
+function syncAimUI() {
+  const btn = $('restoreView');
+  if (!btn) return;
+  const hasSnapshot = !!aimState.restoreView;
+  btn.style.display = hasSnapshot ? '' : 'none';
+  btn.textContent = aimState.following ? '退出对准 · 恢复真实视野' : '恢复真实视野';
+}
+
+function renderViewUI() {
+  const aimTag = aimState.following ? ` · 跟随 ${aimState.label || aimState.name}` : '';
+  $('directionTag').textContent = `方位 ${Math.round(S.view.azimuth)}° · 仰角 ${Math.round(S.view.altitude)}° · FOV ${Math.round(S.view.fov)}°${aimTag}`;
+  $('azimuth').value = S.view.azimuth;
+  $('altitudeAngle').value = S.view.altitude;
+  $('fovRange').value = S.view.fov;
+  $('skyCenter').textContent = `方位 ${Math.round(S.view.azimuth)}° · 仰角 ${Math.round(S.view.altitude)}°`;
+}
+
+// 时间/地点变化时重新计算目标方位，让“对准”持续生效，而不是把镜头钉死在旧方向。
+function updateAimView() {
+  if (!aimState.following || !aimState.name || !adapter.ready) return;
+  const aim = adapter.aimAt(aimState.name);
+  if (!aim) return;
+  S.view.azimuth = ((aim.azimuth % 360) + 360) % 360;
+  S.view.altitude = Math.max(-90, Math.min(90, aim.altitude));
+}
+
+function stopAimFollow() {
+  if (!aimState.following) return;
+  aimState.following = false;
+  aimState.name = '';
+  aimState.label = '';
+  syncAimUI();
+}
+
+// 用户手动改变方位/仰角意味着接管镜头：停止跟随，但不删除快照，仍可一键回到对准前视野。
+function stopAimFollowForManualControl() {
+  if (!aimState.following) return;
+  stopAimFollow();
+  toast('已退出天体跟随，仍可恢复对准前视野');
+}
+
+function restoreRealView() {
+  const snapshot = aimState.restoreView;
+  if (!snapshot) { toast('当前没有需要恢复的对准视野'); return; }
+  aimState.following = false;
+  aimState.name = '';
+  aimState.label = '';
+  aimState.restoreView = null;
+  setView(snapshot);
+  // 恢复“真实视野”时同时取消高亮，避免画面仍锁定在刚才对准的天体上。
+  selectedObject = '';
+  lastSelectionKey = '';
+  adapter.clearSelection();
+  $('objectSelect').value = '';
+  $('detailStatus').textContent = '未选择';
+  $('brightnessExplain').style.display = 'none';
+  $('detailBody').innerHTML = '<div class="notice">在星空中点击天体，或从下拉框选择，即可显示详情。视星等、视差、色指数、相位等为引擎真实读数。</div>';
+  syncAimUI();
+  toast('已恢复对准前的真实视野');
 }
 
 // ---------- 东方时空系统（阶段D） ----------
@@ -381,11 +485,10 @@ function renderYinYangCurve(d) {
     return;
   }
 
-  const X0 = 34, X1 = 350, Y0 = 10, Y1 = 166;
-  const year = d.getUTCFullYear();
-  const start = Date.UTC(year, 0, 1);
-  const YEAR_MS = 365.2422 * 86400000;
-  const xFor = ms => X0 + (X1 - X0) * Math.max(0, Math.min(1, (ms - start) / YEAR_MS));
+  const X0 = YY_X0, X1 = YY_X1, Y0 = 10, Y1 = 166;
+  const win = yyTimeWindow(d);
+  const { year, start, from, to, span } = win;
+  const xFor = ms => X0 + (X1 - X0) * Math.max(0, Math.min(1, (ms - from) / (to - from)));
   const hours = data.map(p => p.hours == null ? 12 : p.hours);
   const minH = Math.min(...hours), maxH = Math.max(...hours);
   // 自适应量程：始终包含 12h 平分线，留 15% 边距，并夹在 0–24h
@@ -407,7 +510,13 @@ function renderYinYangCurve(d) {
     return 12;
   };
 
-  const pts = data.map((p, i) => [xFor(p.t.getTime()), yFor(hours[i])]);
+  // 只绘制聚焦窗口内的数据，并在两端用真实插值补齐边界，避免放大后曲线跑出坐标系。
+  const visible = [
+    { t: new Date(from), hours: interpHours(from) },
+    ...data.filter(p => p.t.getTime() > from && p.t.getTime() < to),
+    { t: new Date(to), hours: interpHours(to) }
+  ];
+  const pts = visible.map(p => [xFor(p.t.getTime()), yFor(p.hours)]);
   const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
   $('yyPath').setAttribute('d', line);
   // 阳区=曲线下方向下封底再裁到平分线以上；阴区=曲线上方向顶封口再裁到平分线以下
@@ -422,12 +531,25 @@ function renderYinYangCurve(d) {
   clipYang.setAttribute('y', Y0); clipYang.setAttribute('height', Math.max(0, y12 - Y0).toFixed(1));
   clipYin.setAttribute('y', y12.toFixed(1)); clipYin.setAttribute('height', Math.max(0, Y1 - y12).toFixed(1));
 
-  // 纵轴与月份刻度
+  // 纵轴与横轴刻度：聚焦后按窗口长度自动切换月/日粒度。
   const label = (x, y, text, anchor = 'end') =>
     `<text x="${x}" y="${y}" font-size="8" fill="#91a2b4" text-anchor="${anchor}">${text}</text>`;
   let axis = label(30, Y0 + 3, hi.toFixed(1) + 'h') + label(30, y12 + 3, '12h') + label(30, Y1, lo.toFixed(1) + 'h');
-  axis += label(xFor(start), 182, '1月', 'start') + label(xFor(Date.UTC(year, 6, 1)), 182, '7月', 'middle');
-  axis += label(xFor(Date.UTC(year + 1, 0, 1)), 182, '12月', 'end');
+  if (yyZoom === 1) {
+    axis += label(xFor(start), 182, '1月', 'start') + label(xFor(Date.UTC(year, 6, 1)), 182, '7月', 'middle');
+    axis += label(xFor(start + YEAR_MS), 182, '12月', 'end');
+  } else {
+    const stepDays = span > 150 * DAY ? 30 : span > 60 * DAY ? 10 : span > 25 * DAY ? 5 : 2;
+    const stepMs = stepDays * DAY;
+    const tickFmt = new Intl.DateTimeFormat('zh-CN', {
+      month: 'numeric', day: 'numeric', timeZone: 'UTC'
+    });
+    for (let t = Math.ceil(from / stepMs) * stepMs; t <= to; t += stepMs) {
+      if (t < start || t > start + YEAR_MS) continue;
+      const anchor = t - from < stepMs * 0.35 ? 'start' : (to - t < stepMs * 0.35 ? 'end' : 'middle');
+      axis += label(xFor(t), 182, tickFmt.format(new Date(t)), anchor);
+    }
+  }
   $('yyAxis').innerHTML = axis;
 
   // 二分二至（真实天文交接时刻 → 映射到年轴）
@@ -443,7 +565,7 @@ function renderYinYangCurve(d) {
       if (!date || seen.has(date.getTime())) return;
       seen.add(date.getTime());
       const ms = date.getTime();
-      if (ms < start || ms > start + YEAR_MS) return;
+      if (ms < from || ms > to) return;
       const x = xFor(ms), h = interpHours(ms), y = yFor(h);
       const color = h >= 12 ? '#e4c68f' : '#8fcbd2';
       marks += `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x.toFixed(1)}" y2="${Y1}" stroke="${color}" stroke-width="0.6" stroke-dasharray="2 3" opacity="0.55"/>`;
@@ -482,6 +604,7 @@ function renderYinYangCurve(d) {
   const extreme = data.some(p => p.extreme);
   $('yyNote').textContent = '曲线为当地一年日照长度（真实天文计算），纵轴按当地范围自适应。' +
     (extreme ? '本地存在极昼或极夜。' : '') +
+    ` 当前横向聚焦：${YY_ZOOM_LABELS[yyZoom] || yyZoom + '×'}，以当前日期为中心。` +
     ' 昼长为阳、夜长为阴，此消彼长；阴阳是认知框架，不是物理测量。';
 }
 
@@ -515,12 +638,8 @@ function render(_state, reason) {
   $('orbitYearRange').value = Math.min(364, Math.round(dayFraction(d.getTime(), dYear) * 365));
   $('orbitDateLabel').textContent = `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日 · 第 ${Math.min(365, Math.floor(dayFraction(d.getTime(), dYear) * 365) + 1)} 天`;
 
-  // 方向 / 视野显示：不依赖观测地点，始终同步
-  $('directionTag').textContent = `方位 ${Math.round(S.view.azimuth)}° · 仰角 ${Math.round(S.view.altitude)}° · FOV ${Math.round(S.view.fov)}°`;
-  $('azimuth').value = S.view.azimuth;
-  $('altitudeAngle').value = S.view.altitude;
-  $('fovRange').value = S.view.fov;
-  $('skyCenter').textContent = `方位 ${Math.round(S.view.azimuth)}° · 仰角 ${Math.round(S.view.altitude)}°`;
+  // 方向 / 视野显示：不依赖观测地点，始终同步（对准跟随会在下方再刷新一次）
+  renderViewUI();
 
   // 夜空质量 / 光污染：随 Bortle 等级显示环境与星等上限（模拟，非实测）
   const bortle = S.sky.bortle;
@@ -614,8 +733,14 @@ function render(_state, reason) {
   renderEasternSystem(d);
   renderYinYangCurve(d);
 
-  // 同步引擎（内部自行检查 ready）
+  // 先把当前时刻/地点写入引擎；aimAt 依赖引擎观察者 utc，必须在 sync 之后计算，
+  // 否则跟随目标时读到的是上一帧时间，时间推进后方位不会变化。
   adapter.sync(S, d);
+  if (aimState.following) {
+    updateAimView();
+    adapter.sync(S, d); // 把重算后的 yaw/pitch 再写回引擎
+    renderViewUI();    // 跟随会直接改状态，不经过 setView，需手动刷新控件
+  }
   // 选中天体的详情依赖时间（出没）、地点（出没）与 Bortle（可见性），状态变化时刷新。
   if (selectedObject && ['sky:bortle', 'observer', 'observer:restore', 'tick', 'time:explore', 'time:shift', 'time:live'].includes(reason)) {
     renderObjectDetails();
@@ -694,20 +819,20 @@ $('orbitYearRange').addEventListener('input', e => {
   setExplore(dateFromFraction(day / 365, year));
 });
 
-// 阴阳曲线点击/拖动定位日期：把横坐标（SVG viewBox 0..360 中 X0=34..X1=350）反算为年内进度，
-// 再通过全局时间反作用于日地月图。只依赖横坐标，与地点/纵轴量程无关。
+// 阴阳曲线点击/拖动定位日期：把横坐标反算为当前聚焦窗口内的真实时刻，
+// 再通过全局时间反作用于日地月图。缩放后仍保持双向联动。
 (function bindYinYangScrub() {
   const plot = $('yyPlot'), svg = $('yyCurve');
-  const X0 = 34, X1 = 350;
   let scrubbing = false;
   const scrub = clientX => {
     const rect = svg.getBoundingClientRect();
     if (!rect.width) return;
     // viewBox 宽度 360 → 客户端宽度 rect.width
     const vx = (clientX - rect.left) / rect.width * 360;
-    const frac = Math.max(0, Math.min(1, (vx - X0) / (X1 - X0)));
-    const year = currentDate().getUTCFullYear();
-    setExplore(dateFromFraction(frac, year));
+    const frac = Math.max(0, Math.min(1, (vx - YY_X0) / (YY_X1 - YY_X0)));
+    const win = yyTimeWindow(currentDate());
+    const ms = Math.max(win.start, Math.min(win.start + YEAR_MS, win.from + frac * (win.to - win.from)));
+    setExplore(new Date(ms));
   };
   const down = e => {
     scrubbing = true;
@@ -720,15 +845,25 @@ $('orbitYearRange').addEventListener('input', e => {
   plot.addEventListener('pointermove', move);
   plot.addEventListener('pointerup', up);
   plot.addEventListener('pointercancel', up);
+  plot.addEventListener('wheel', e => {
+    e.preventDefault();
+    setYinYangZoom(e.deltaY < 0 ? 1 : -1);
+  }, { passive: false });
   plot.tabIndex = 0;
   plot.setAttribute('role', 'slider');
-  plot.setAttribute('aria-label', '阴阳消长年曲线：左右方向键按半月移动日期');
+  plot.setAttribute('aria-label', '阴阳消长年曲线：左右方向键按半月移动日期，加减号缩放时间轴');
   plot.addEventListener('keydown', e => {
     const step = e.shiftKey ? 30 : 15;
     if (e.key === 'ArrowRight') { shiftTime(step * DAY); e.preventDefault(); }
     else if (e.key === 'ArrowLeft') { shiftTime(-step * DAY); e.preventDefault(); }
+    else if (e.key === '+' || e.key === '=') { setYinYangZoom(1); e.preventDefault(); }
+    else if (e.key === '-' || e.key === '_') { setYinYangZoom(-1); e.preventDefault(); }
   });
 })();
+
+$('yyZoomIn').addEventListener('click', () => setYinYangZoom(1));
+$('yyZoomOut').addEventListener('click', () => setYinYangZoom(-1));
+$('yyZoomReset').addEventListener('click', () => setYinYangZoom(-YY_ZOOM_LEVELS.indexOf(yyZoom)));
 
 $('minusDay').addEventListener('click', () => shiftTime(-DAY));
 $('plusDay').addEventListener('click', () => shiftTime(DAY));
@@ -800,8 +935,14 @@ function returnNow() {
 $('returnNow').addEventListener('click', returnNow);
 $('returnTop').addEventListener('click', returnNow);
 
-$('azimuth').addEventListener('input', e => setView({ azimuth: Number(e.target.value) }));
-$('altitudeAngle').addEventListener('input', e => setView({ altitude: Number(e.target.value) }));
+$('azimuth').addEventListener('input', e => {
+  stopAimFollowForManualControl();
+  setView({ azimuth: Number(e.target.value) });
+});
+$('altitudeAngle').addEventListener('input', e => {
+  stopAimFollowForManualControl();
+  setView({ altitude: Number(e.target.value) });
+});
 $('fovRange').addEventListener('input', e => setView({ fov: Number(e.target.value) }));
 $('bortleRange').addEventListener('input', e => setBortle(Number(e.target.value)));
 
@@ -810,11 +951,20 @@ $('aimObject').addEventListener('click', () => {
   if (!selectedObject) { toast('请先选择天体'); return; }
   const aim = adapter.aimAt(selectedObject);
   if (!aim) { toast('无法计算该天体方向'); return; }
+  // 只有在尚未跟随/尚未保存快照时才记录当前真实视野；连续对准多个天体仍回到最初视野。
+  if (!aimState.restoreView) aimState.restoreView = { ...S.view };
+  aimState.following = true;
+  aimState.name = selectedObject;
+  aimState.label = $('objectSelect').selectedOptions[0]?.textContent || selectedObject;
   setView({ azimuth: (aim.azimuth % 360 + 360) % 360, altitude: aim.altitude, fov: 30 });
-  toast('已把视野对准 ' + ($('objectSelect').selectedOptions[0]?.textContent || selectedObject));
+  syncAimUI();
+  toast('已对准 ' + aimState.label + '，可点“恢复真实视野”返回');
 });
+$('restoreView').addEventListener('click', restoreRealView);
 $('clearObject').addEventListener('click', () => {
+  stopAimFollow();
   selectedObject = '';
+  lastSelectionKey = '';
   adapter.clearSelection();
   $('objectSelect').value = '';
   $('detailStatus').textContent = '未选择';
@@ -916,6 +1066,7 @@ $('compassBtn').addEventListener('click', async () => {
     if (!('ondeviceorientation' in window) && !('ondeviceorientationabsolute' in window)) {
       toast('当前设备不支持方向传感器'); return;
     }
+    stopAimFollowForManualControl();
     attachCompass();
     compassOn = true;
     $('compassBtn').textContent = '关闭设备朝向跟随';
@@ -948,6 +1099,8 @@ async function boot() {
   // 引擎就绪后主动同步一次（含 Bortle 星等上限、视角、图层），
   // 避免初始加载瞬间仍显示引擎默认的 99 等无过滤星空。
   render(S, 'boot');
+  syncAimUI();
+  updateYYZoomUI();
 
   // 轮询引擎 selection：直接点击画布选中天体时，引擎会自行设置 core.selection，
   // 但精简构建的 click 回调不触发，靠轮询把选中状态同步到详情面板。

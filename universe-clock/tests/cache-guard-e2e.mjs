@@ -19,7 +19,7 @@ const check = (name, cond, detail='') => { console.log(`${cond?'PASS':'FAIL'} ${
     earth: document.getElementById('earthGroup').getAttribute('transform'),
   }));
   console.log('=== 场景1 正常加载 ===', JSON.stringify(loaded));
-  check('新脚本已加载并报告版本', loaded.ver==='1.0.0', loaded.ver);
+  check('新脚本已加载并报告版本', loaded.ver==='1.0.1', loaded.ver);
   check('自检条不误报', loaded.notice==='none', loaded.notice);
   check('滑块日期已同步', /第\s*\d+\s*天/.test(loaded.dateLabel), loaded.dateLabel);
 
