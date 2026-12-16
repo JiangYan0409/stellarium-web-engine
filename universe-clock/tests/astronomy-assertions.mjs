@@ -251,6 +251,17 @@ section('设备朝向跟随（方位 + 仰角）');
   // 昼夜半球路径生成（k=0 恰好半月）
   const lit = ems.litRegionPath(0, 0, 7, { x: 0, y: 1 }, 0);
   ok('昼夜半球路径非空闭合', lit.startsWith('M') && lit.endsWith('Z') && lit.length > 100);
+  // 日心黄经反算日期：四个节气应回到真实交接时刻（误差<1天）
+  for (const s of st) {
+    const back = ems.dateForHelioLongitude(s.helioLon, 2026);
+    const errDays = Math.abs(back - s.date) / 86400000;
+    ok(`${s.name}黄经反算日期误差<1天`, errDays < 1, `${errDays.toFixed(3)}天`);
+  }
+  // 反算后再正算应回到原黄经（闭合性）
+  const rt = ems.dateForHelioLongitude(200, 2026);
+  const rtLon = ems.earthMoonSunGeometry(rt).earth.lon;
+  const rtDiff = Math.abs(((rtLon - 200 + 540) % 360) - 180);
+  ok('黄经→日期→黄经闭合', rtDiff < 0.5, `目标200° 回算${rtLon.toFixed(2)}°`);
 }
 
 console.log(`\n===== 结果：${pass} 通过 / ${fail} 失败 =====`);

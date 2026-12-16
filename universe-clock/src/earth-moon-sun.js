@@ -136,6 +136,40 @@ export function orbitPath(year, opts = {}) {
   }
 }
 
+function norm180(x) { return ((x + 180) % 360 + 360) % 360 - 180; }
+
+// 由目标日心黄经反算日期（拖动地球沿轨道时用）。
+// 以当年春分（地球日心黄经=180°）为锚点，按地球公转约 0.9856°/天做初值，
+// 再用真实 SunPosition 迭代收敛——最终日期完全由真实历表决定，非线性近似。
+export function dateForHelioLongitude(targetLon, year, opts = {}) {
+  const A = astroRef(opts);
+  if (!A || !A.SunPosition || !A.Seasons) return null;
+  try {
+    const target = norm360(targetLon);
+    const spring = A.Seasons(year).mar_equinox.date.getTime();
+    const DEG_PER_DAY = 360 / 365.2422;
+    const yearStart = Date.UTC(year, 0, 1);
+    const yearEnd = Date.UTC(year + 1, 0, 1);
+    let ms = spring + norm360(target - 180) / DEG_PER_DAY * 86400000;
+    // 初值按目标年份归一：黄经绕一圈对应一年，春分点附近的浮点误差不应跨年
+    const y0 = new Date(ms).getUTCFullYear();
+    ms += (year - y0) * 365.2422 * 86400000;
+    if (ms < yearStart) ms += 365.2422 * 86400000;
+    if (ms >= yearEnd) ms -= 365.2422 * 86400000;
+    // 迭代 6 次收敛（真实黄经非匀速，椭圆轨道需修正）
+    for (let i = 0; i < 6; i++) {
+      const actual = norm360(A.SunPosition(new Date(ms)).elon + 180);
+      const diff = norm180(target - actual);
+      if (Math.abs(diff) < 0.0005) break;
+      ms += diff / DEG_PER_DAY * 86400000;
+    }
+    return new Date(ms);
+  } catch (err) {
+    console.warn('[earth-moon-sun] dateForHelioLongitude failed', err);
+    return null;
+  }
+}
+
 // 二分二至的真实日心位置：从 Seasons 的交接时刻取太阳黄经 +180°。
 export function seasonPositions(year, opts = {}) {
   const A = astroRef(opts);

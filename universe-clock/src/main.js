@@ -19,6 +19,11 @@ import { buildDetails, explainBrightness, brightnessRatio } from './object-detai
 
 const $ = id => document.getElementById(id);
 const DAY = 86400000;
+const YEAR_MS = 365.2422 * DAY;
+// 年历滑块与阴阳曲线共用同一套「年内日期 ↔ 0..1 进度」映射，确保两者联动一致。
+const yearStart = year => Date.UTC(year, 0, 1);
+const dayFraction = (ms, year) => Math.max(0, Math.min(1, (ms - yearStart(year)) / YEAR_MS));
+const dateFromFraction = (frac, year) => new Date(yearStart(year) + frac * YEAR_MS);
 
 function toast(msg) {
   const t = $('toast');
@@ -319,7 +324,7 @@ function renderYinYangCurve(d) {
     $('yyCallout').classList.remove('show');
     return;
   }
-  const key = `${lat.toFixed(2)},${S.observer.lon.toFixed(2)},${S.observer.elev}`;
+  const key = `${lat.toFixed(2)},${S.observer.lon.toFixed(2)},${S.observer.elev},${d.getUTCFullYear()}`;
   if (yearCurveCache.key !== key) {
     yearCurveCache = { key, data: dayLengthYear(S.observer.lat, S.observer.lon, S.observer.elev, d) };
   }
@@ -457,6 +462,11 @@ function render(_state, reason) {
   $('dateInput').value = localInput(d);
   $('dateLabel').textContent = fmtDate(d);
   $('clockLabel').textContent = fmtTime(d);
+
+  // 一年行程滑块：与全局时间同步（不区分 live/explore，始终反映当前 d 所在年内位置）
+  const dYear = d.getUTCFullYear();
+  $('orbitYearRange').value = Math.min(364, Math.round(dayFraction(d.getTime(), dYear) * 365));
+  $('orbitDateLabel').textContent = `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日 · 第 ${Math.min(365, Math.floor(dayFraction(d.getTime(), dYear) * 365) + 1)} 天`;
 
   // 方向 / 视野显示：不依赖观测地点，始终同步
   $('directionTag').textContent = `方位 ${Math.round(S.view.azimuth)}° · 仰角 ${Math.round(S.view.altitude)}° · FOV ${Math.round(S.view.fov)}°`;
@@ -629,6 +639,49 @@ $('placePreset').addEventListener('change', e => {
 });
 
 $('locateBtn').addEventListener('click', requestLocation);
+
+// 一年行程滑块：拖动 → 设定该年第 N 天 → 全局时间驱动日地月图 + 阴阳曲线同步更新
+$('orbitYearRange').addEventListener('input', e => {
+  const day = Number(e.target.value);
+  const year = currentDate().getUTCFullYear();
+  setExplore(dateFromFraction(day / 365, year));
+});
+
+// 阴阳曲线点击/拖动定位日期：把横坐标（SVG viewBox 0..360 中 X0=34..X1=350）反算为年内进度，
+// 再通过全局时间反作用于日地月图。只依赖横坐标，与地点/纵轴量程无关。
+(function bindYinYangScrub() {
+  const plot = $('yyPlot'), svg = $('yyCurve');
+  const X0 = 34, X1 = 350;
+  let scrubbing = false;
+  const scrub = clientX => {
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return;
+    // viewBox 宽度 360 → 客户端宽度 rect.width
+    const vx = (clientX - rect.left) / rect.width * 360;
+    const frac = Math.max(0, Math.min(1, (vx - X0) / (X1 - X0)));
+    const year = currentDate().getUTCFullYear();
+    setExplore(dateFromFraction(frac, year));
+  };
+  const down = e => {
+    scrubbing = true;
+    scrub(e.clientX); // 先定位，再尝试捕获指针；捕获失败不能影响定位
+    try { plot.setPointerCapture?.(e.pointerId); } catch (_) {}
+  };
+  const move = e => { if (scrubbing) scrub(e.clientX); };
+  const up = () => { scrubbing = false; };
+  plot.addEventListener('pointerdown', down);
+  plot.addEventListener('pointermove', move);
+  plot.addEventListener('pointerup', up);
+  plot.addEventListener('pointercancel', up);
+  plot.tabIndex = 0;
+  plot.setAttribute('role', 'slider');
+  plot.setAttribute('aria-label', '阴阳消长年曲线：左右方向键按半月移动日期');
+  plot.addEventListener('keydown', e => {
+    const step = e.shiftKey ? 30 : 15;
+    if (e.key === 'ArrowRight') { shiftTime(step * DAY); e.preventDefault(); }
+    else if (e.key === 'ArrowLeft') { shiftTime(-step * DAY); e.preventDefault(); }
+  });
+})();
 
 $('minusDay').addEventListener('click', () => shiftTime(-DAY));
 $('plusDay').addEventListener('click', () => shiftTime(DAY));

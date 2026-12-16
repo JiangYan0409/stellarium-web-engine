@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#08111d">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308111d'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23d9c9a3' stroke-width='1.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23d9c9a3'/%3E%3C/svg%3E">
-<title>宇宙万象时钟 · V0.9.7 真实日地月位置示意图</title>
+<title>宇宙万象时钟 · V0.9.8 日地月与阴阳双向联动</title>
 <link rel="stylesheet" href="./styles.css">
 <style>
 /* V0.7 新增：引擎画布与状态覆盖层（沿用 V0.5 配色变量） */
@@ -35,6 +35,14 @@
 .orbit-legend{font-size:11px;color:var(--muted);line-height:1.85;min-width:210px}
 .orbit-legend b{color:var(--text);font-weight:500}
 .orbit-legend .sep{height:1px;background:var(--line);margin:6px 0}
+.orbit-slider{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.os-head{display:flex;justify-content:space-between;align-items:baseline;font-size:11px;color:var(--muted);margin-bottom:6px}
+.os-head b{font-size:12px;color:var(--gold2);font-weight:500;font-variant-numeric:tabular-nums}
+.orbit-slider input[type=range]{width:100%;cursor:pointer;accent-color:var(--gold)}
+.os-marks{display:flex;justify-content:space-between;font-size:9px;color:var(--muted);margin-top:2px}
+.os-hint{font-size:10px;color:var(--muted);line-height:1.6;margin-top:8px;opacity:.85}
+.yy-plot{cursor:crosshair}
+.yy-plot:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .yy-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}
 .yy-kpi{background:#0c1926;border:1px solid var(--line);border-radius:12px;padding:8px 10px;min-width:0}
 .yy-kpi span{display:block;font-size:10px;color:var(--muted);letter-spacing:.03em}
@@ -186,6 +194,12 @@
       <div>月地距离：<b id="moonDistance">—</b></div>
       <div>月相（照亮）：<b id="moonPhase">—</b></div>
     </div>
+  </div>
+  <div class="orbit-slider">
+    <div class="os-head"><span>一年行程 · 拖动观察地球公转</span><b id="orbitDateLabel">—</b></div>
+    <input type="range" id="orbitYearRange" min="0" max="364" step="1" value="0" aria-label="一年内的日期滑块">
+    <div class="os-marks"><span>1月</span><span>春分</span><span>夏至</span><span>秋分</span><span>冬至</span><span>12月</span></div>
+    <div class="os-hint">拖动滑块，地球沿真实轨道公转、月球随之运行；下方阴阳消长曲线的今日标记同步移动。也可直接点击/拖动下方曲线定位日期。</div>
   </div>
   <div class="curve-note">从黄道北极俯视的日心视角：地球位置、日地距离、月球地心黄经、月球距离与月相、轨道椭圆与二分二至/近日远日点，均由 Astronomy Engine 真实历表计算。地球与月球的<strong>昼夜半球</strong>按阳光照射方向绘制，<strong>地轴指向</strong>在公转中保持不变（N 为北，四季成因）。为便于观察，天体圆点大小与月球轨道半径做了放大，非真实比例；二分二至标记按真实交接时刻定位（冬至在上、夏至在下）。</div>
 </section>
@@ -412,7 +426,7 @@
 </section>
 
 </aside></div>
-<div class="footer">宇宙万象时钟 · V0.9.7 · 阶段 A–E 完成 · 真实日地月位置 + 阴阳年曲线 + 星体详情</div>
+<div class="footer">宇宙万象时钟 · V0.9.8 · 阶段 A–E 完成 · 日地月↔阴阳双向联动</div>
 </div>
 <div class="toast" id="toast"></div>
 
