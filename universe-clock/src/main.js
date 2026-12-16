@@ -1,10 +1,10 @@
-// 宇宙万象时钟 V1.1.0 —— 产品主控
+// 宇宙万象时钟 V1.2.0 —— 产品主控
 // 职责：UI 事件 -> universeState -> Adapter / 数据模块；不直接调用引擎内部 API。
 // 版本标记：供 index.html 的版本错配自检读取，确认加载的是当前脚本而非旧缓存。
 // 模块 import 是提升执行的，本文件顶层代码一旦跑到就说明新脚本已生效，
 // 主动收起可能已被定时器提前弹出的"旧脚本"提示（自检定时器可能早于模块加载完成）。
-try { window.__UC_LOADED_VERSION = '1.1.0'; } catch (_) {}
-if (window.__UC_LOADED_VERSION === '1.1.0') {
+try { window.__UC_LOADED_VERSION = '1.2.0'; } catch (_) {}
+if (window.__UC_LOADED_VERSION === '1.2.0') {
   try {
     var _sn = document.getElementById('staleNotice');
     if (_sn) _sn.style.display = 'none';
@@ -16,17 +16,17 @@ import {
   setLive, setExplore, shiftTime, setObserver, setView, setDisplay,
   setBortle, bortleToMag,
   loadPersistedObserver, restoreObserver
-} from './state.js?v=1.1.0';
-import { StellariumAdapter } from './stellarium-adapter.js?v=1.1.0';
-import { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear, quarterTerms, engineStatus } from './astronomy.js?v=1.1.0';
-import { termDetails, phenology } from './solar-terms.js?v=1.1.0';
-import { seasonDetails, SEASON_NOTE } from './seasons.js?v=1.1.0';
-import { subsolarPoint, subsolarZone } from './earth-sun.js?v=1.1.0';
-import { earthMoonSunGeometry, orbitPath, seasonPositions, litRegionPath } from './earth-moon-sun.js?v=1.1.0';
-import { cosmicLocation, GALACTIC_MODEL, LARGE_SCALE_LEVELS } from './cosmic-location.js?v=1.1.0';
-import { fetchCurrentWeather, renderWeather, clearWeather } from './weather.js?v=1.1.0';
-import { lookDirection, OrientationSmoother } from './orientation.js?v=1.1.0';
-import { buildDetails, explainBrightness, brightnessRatio } from './object-details.js?v=1.1.0';
+} from './state.js?v=1.2.0';
+import { StellariumAdapter } from './stellarium-adapter.js?v=1.2.0';
+import { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear, quarterTerms, engineStatus } from './astronomy.js?v=1.2.0';
+import { termDetails, phenology } from './solar-terms.js?v=1.2.0';
+import { seasonDetails, SEASON_NOTE } from './seasons.js?v=1.2.0';
+import { subsolarPoint, subsolarZone } from './earth-sun.js?v=1.2.0';
+import { earthMoonSunGeometry, orbitPath, seasonPositions, litRegionPath } from './earth-moon-sun.js?v=1.2.0';
+import { cosmicLocation, GALACTIC_MODEL, LARGE_SCALE_LEVELS } from './cosmic-location.js?v=1.2.0';
+import { fetchCurrentWeather, renderWeather, clearWeather } from './weather.js?v=1.2.0';
+import { lookDirection, OrientationSmoother } from './orientation.js?v=1.2.0';
+import { buildDetails, explainBrightness, brightnessRatio } from './object-details.js?v=1.2.0';
 
 const $ = id => document.getElementById(id);
 const DAY = 86400000;
@@ -468,101 +468,37 @@ function renderEarthMoonSun(d) {
 }
 
 // 阴阳消长年曲线 V0.9.6：自适应纵轴 + 阴阳双色填充 + 二分二至 + 今日浮窗
-// ---------- V1.1.0：宇宙坐标（三层精度） ----------
-let cosmicTier = 'solar';
-
-function cosmicRow(label, value) {
-  return `<div class="cosmic-row"><span>${label}</span><b>${value}</b></div>`;
-}
-
-function renderCosmicLocation(d) {
-  const box = $('cosmicSvg'), readout = $('cosmicReadout'), note = $('cosmicNote');
-  if (!box || !readout) return;
-  const data = cosmicLocation(d);
-  if (!data) {
-    $('cosmicStatus').textContent = '历表未加载';
-    box.innerHTML = '';
-    readout.innerHTML = '';
-    if (note) note.textContent = 'Astronomy Engine 未加载，无法显示宇宙位置；不会用随机示意冒充真实数据。';
-    return;
-  }
-
-  const svgHead = `<defs><marker id="cosmicArrow" viewBox="0 0 10 10" refX="8" refY="5"
-    markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-    <path d="M2 1L8 5L2 9" fill="none" stroke="#e4ca98" stroke-width="1.5" stroke-linecap="round"/></marker></defs>`;
-  const f = (x, n = 2) => Number.isFinite(x) ? x.toFixed(n) : '—';
-  let svg = svgHead;
-  let rows = '';
-  let status = '';
-  let noteText = '';
-
-  if (cosmicTier === 'solar') {
-    const s = data.solar;
-    const cx = 180, cy = 116, R = 78;
-    const ex = cx + R * (s.xAu / s.distanceAu);
-    const ey = cy - R * (s.yAu / s.distanceAu);
-    const vx = s.velocityDir.x, vy = -s.velocityDir.y;
-    const ax = s.axisDirEcl.x, ay = -s.axisDirEcl.y;
-    svg += `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#33506a" stroke-width="1"/>`
-      + `<line x1="${cx - R - 12}" y1="${cy}" x2="${cx + R + 12}" y2="${cy}" stroke="#243a4d" stroke-width="0.6"/>`
-      + `<line x1="${cx}" y1="${cy - R - 12}" x2="${cx}" y2="${cy + R + 12}" stroke="#243a4d" stroke-width="0.6"/>`
-      + `<circle cx="${cx}" cy="${cy}" r="8" fill="#e4ca98" opacity="0.9"/><text x="${cx}" y="${cy + 3}" text-anchor="middle" font-size="8" fill="#2a2110">日</text>`
-      + `<line x1="${cx}" y1="${cy}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="#8fcbd2" stroke-width="1" stroke-dasharray="3 3"/>`
-      + `<line x1="${ex.toFixed(1)}" y1="${ey.toFixed(1)}" x2="${(ex + vx * 24).toFixed(1)}" y2="${(ey + vy * 24).toFixed(1)}" stroke="#e4ca98" stroke-width="1.6" marker-end="url(#cosmicArrow)"/>`
-      + `<g transform="translate(${ex.toFixed(1)},${ey.toFixed(1)})">`
-      + `<circle r="5.5" fill="#8fcbd2" stroke="#dbeaf2" stroke-width="0.6"/>`
-      + `<line x1="0" y1="0" x2="${(ax * 13).toFixed(1)}" y2="${(ay * 13).toFixed(1)}" stroke="#dbeaf2" stroke-width="1.4"/>`
-      + `<text x="${(ax * 17).toFixed(1)}" y="${(ay * 17).toFixed(1)}" font-size="8" fill="#dbeaf2">N</text></g>`
-      + `<text x="18" y="224" font-size="9" fill="#91a2b4">黄道面俯视 · 距离与天体大小非等比</text>`;
-    rows = cosmicRow('日心黄经', `${f(s.longitudeDeg)}°`)
-      + cosmicRow('日地距离', `${f(s.distanceAu, 4)} AU · ${f(s.distanceLightMinutes)} 光分`)
-      + cosmicRow('公转方向', '箭头 · 中心差分真实历表')
-      + cosmicRow('地轴黄道投影', 'N 标记 · 北天极真实投影')
-      + cosmicRow('数据来源', 'Astronomy Engine · HelioVector(Earth)');
-    status = '太阳系 · 实时计算';
-    noteText = '太阳系层为真实历表结果：地球日心向量、日地距离、公转方向与地轴黄道投影均随时间更新。俯视图中轨道与天体大小为观察目的缩放，非真实比例。';
-  } else if (cosmicTier === 'galactic') {
-    const g = data.galactic;
-    const r = g.earthRelSunAu;
-    const rMag = Math.hypot(r.x, r.y) || 1;
-    const sunX = 108, sunY = 116, gcX = 286;
-    const earthX = sunX + (r.x / rMag) * 28;
-    const earthY = sunY - (r.y / rMag) * 28;
-    svg += `<ellipse cx="180" cy="${sunY}" rx="126" ry="52" fill="none" stroke="#33506a" stroke-width="1" stroke-dasharray="4 5"/>`
-      + `<line x1="${sunX}" y1="${sunY}" x2="${gcX}" y2="${sunY}" stroke="#e4ca98" stroke-width="1.2" stroke-dasharray="4 4"/>`
-      + `<circle cx="${gcX}" cy="${sunY}" r="9" fill="#e4ca98" opacity="0.85"/><text x="${gcX}" y="${sunY + 3}" text-anchor="middle" font-size="8" fill="#2a2110">银心</text>`
-      + `<circle cx="${sunX}" cy="${sunY}" r="7" fill="#8fcbd2" stroke="#dbeaf2" stroke-width="0.6"/><text x="${sunX}" y="${sunY + 20}" text-anchor="middle" font-size="8" fill="#dbeaf2">太阳</text>`
-      + `<circle cx="${sunX}" cy="${sunY}" r="29" fill="none" stroke="#456179" stroke-width="0.8" stroke-dasharray="2 3"/>`
-      + `<circle cx="${earthX.toFixed(1)}" cy="${earthY.toFixed(1)}" r="4.5" fill="#f1dfb9" stroke="#0d1a28" stroke-width="0.8"/>`
-      + `<text x="${sunX + 5}" y="${sunY - 34}" font-size="8" fill="#91a2b4">地球位移已放大</text>`
-      + `<text x="180" y="58" text-anchor="middle" font-size="9" fill="#d9bd86">太阳距银心约 ${GALACTIC_MODEL.centerDistanceKpc} kpc · l=0°/b=0° 指向银心</text>`
-      + `<text x="18" y="224" font-size="9" fill="#91a2b4">银道面俯视 · 银河尺度与地球位移均非等比</text>`;
-    rows = cosmicRow('地球相对太阳', `${f(g.earthRelSunLightMinutes)} 光分 · 真实历表`)
-      + cosmicRow('银道方向', `l ${f(g.earthGalacticLongitude)}° · b ${f(g.earthGalacticLatitude)}°`)
-      + cosmicRow('太阳—银心距离', `${GALACTIC_MODEL.centerDistanceKpc} kpc（约 2.6 万光年）`)
-      + cosmicRow('太阳银道面高度', `${GALACTIC_MODEL.sunHeightPc} pc（模型）`)
-      + cosmicRow('绕银心周期', `约 ${(GALACTIC_MODEL.orbitalPeriodMyr / 100).toFixed(2)} 亿年（模型）`);
-    status = '银河系 · 模型近似';
-    noteText = '银河系层：地球相对太阳的银道坐标由真实历表转换得到；银心距离、太阳高度与绕银心周期采用常用天文参数，是模型近似而非此刻实测。太阳与地球的 1 AU 位移相对 8 kpc 已放大显示。';
-  } else {
-    const radii = [22, 44, 66, 88, 110];
-    const labels = ['太阳系', '银河系', '本星系群', '拉尼亚凯亚', '可观测宇宙'];
-    svg += `<circle cx="180" cy="120" r="4" fill="#e4ca98"/>`;
-    radii.forEach((r, i) => {
-      svg += `<circle cx="180" cy="120" r="${r}" fill="none" stroke="${i % 2 ? '#3c5b72' : '#2b455b'}" stroke-width="${i === 4 ? 1.2 : 0.9}"/>`;
-      const y = i < 3 ? 120 - r + 10 : 120 + r - 5;
-      svg += `<text x="184" y="${y}" font-size="8" fill="#a9bacb">${labels[i]}</text>`;
-    });
-    svg += `<text x="18" y="232" font-size="9" fill="#91a2b4">仅表示包含关系 · 尺寸严重非等比</text>`;
-    rows = LARGE_SCALE_LEVELS.map(x => cosmicRow(x.name, x.scale)).join('');
-    status = '宇宙尺度 · 静态示意';
-    noteText = '宇宙大尺度层只表达“太阳系 ⊂ 银河系 ⊂ 本星系群 ⊂ 拉尼亚凯亚 ⊂ 可观测宇宙”的包含关系与数量级，不声称实时位置、运动方向或精确距离；尺寸非等比。';
-  }
-
-  box.innerHTML = svg;
-  readout.innerHTML = rows;
-  if (note) note.textContent = noteText;
-  $('cosmicStatus').textContent = status;
+// ---------- V1.2.0：宇宙此刻（统一天地运行场景） ----------
+let cosmicScale='earth';
+function cosmicRow(label,value){return '<div class="cosmic-row"><span>'+label+'</span><b>'+value+'</b></div>';}
+function renderCosmicLocation(d){
+ const box=$('cosmicSvg'),readout=$('cosmicReadout'),note=$('cosmicNote');if(!box||!readout)return;
+ const data=cosmicLocation(d),g=earthMoonSunGeometry(d,{cx:0,cy:0,orbitRadiusPx:92,moonRadiusPx:26});
+ if(!data||!g){$('cosmicStatus').textContent='天文历表未就绪';box.innerHTML='';readout.textContent='天文计算模块暂不可用，不以静态假数据代替。';return;}
+ const f=(n,k=2)=>Number.isFinite(n)?n.toFixed(k):'—',cx=380,cy=210;
+ const dx=g.moon.x-g.earth.x,dy=g.moon.y-g.earth.y,ml=Math.hypot(dx,dy)||1,mx=cx+dx/ml*116,my=cy+dy/ml*116,k=Math.cos(g.moon.phaseAngle*Math.PI/180);
+ const phase=g.moon.phaseAngle<15||g.moon.phaseAngle>345?'朔':Math.abs(g.moon.phaseAngle-180)<15?'望':g.moon.phaseAngle<180?'盈':'亏';
+ const defs='<defs><radialGradient id="cSun"><stop stop-color="#fff8df"/><stop offset=".55" stop-color="#f1d69b"/><stop offset="1" stop-color="#bd8748"/></radialGradient><radialGradient id="cEarth" cx="32%" cy="28%"><stop stop-color="#8fcbd2"/><stop offset=".6" stop-color="#286b83"/><stop offset="1" stop-color="#102c48"/></radialGradient><radialGradient id="cMoon"><stop stop-color="#f3f0e8"/><stop offset="1" stop-color="#8d9aa8"/></radialGradient><marker id="cArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1 1L8 5L1 9" fill="none" stroke="#d9bd86" stroke-width="1.3"/></marker></defs><rect width="760" height="420" fill="#07121d"/><ellipse cx="380" cy="210" rx="350" ry="190" fill="#1c3850" opacity=".12"/><path d="M24 210H736M380 20V400" stroke="#20384c" stroke-dasharray="2 8" opacity=".5"/>';
+ let svg=defs,rows='',status='',explain='';
+ if(cosmicScale==='earth'){
+  const sx=cx+g.sunDirFromEarth.x*270,sy=cy+g.sunDirFromEarth.y*150;
+  svg+='<circle cx="'+cx+'" cy="'+cy+'" r="120" fill="none" stroke="#49657b" stroke-dasharray="3 7" opacity=".7"/><line x1="'+cx+'" y1="'+cy+'" x2="'+sx+'" y2="'+sy+'" stroke="#d9bd86" stroke-dasharray="5 6"/>';
+  svg+='<g transform="translate('+sx+' '+sy+')"><circle r="40" fill="#e4ca98" opacity=".08"/><circle r="24" fill="#e4ca98" opacity=".13"/><circle r="15" fill="url(#cSun)"/><text y="48" text-anchor="middle" fill="#f1dfb9" font-size="13">太阳</text></g>';
+  svg+='<circle cx="'+cx+'" cy="'+cy+'" r="54" fill="#102c48" stroke="#8fcbd2" stroke-width="1.5"/><path d="'+litRegionPath(cx,cy,49,g.sunDirFromEarth,0)+'" fill="url(#cEarth)"/><circle cx="'+cx+'" cy="'+cy+'" r="54" fill="none" stroke="#8fcbd2"/><g transform="translate('+cx+' '+cy+') rotate(23.44)"><path d="M0 -70V70" stroke="#dce9f0" stroke-dasharray="4 3"/><path d="M0 -70l-4 8h8z" fill="#dce9f0"/></g><text x="'+cx+'" y="'+(cy+78)+'" text-anchor="middle" fill="#dce5ec" font-size="14">地球</text>';
+  svg+='<circle cx="'+cx+'" cy="'+cy+'" r="116" fill="none" stroke="#7890a3" stroke-dasharray="2 6" opacity=".6"/><line x1="'+cx+'" y1="'+cy+'" x2="'+mx+'" y2="'+my+'" stroke="#8fcbd2" stroke-dasharray="3 5"/><circle cx="'+mx+'" cy="'+my+'" r="13" fill="#25313e" stroke="#cfd8e2"/><path d="'+litRegionPath(mx,my,13,g.moon.sunDir,k)+'" fill="url(#cMoon)"/><text x="'+(mx+18)+'" y="'+(my-17)+'" fill="#dce5ec" font-size="12">月球</text><text x="24" y="32" fill="#91a2b4" font-size="10" letter-spacing="2">EARTH · MOON · SUN</text><text x="24" y="392" fill="#91a2b4" font-size="10">方向来自真实历表 · 距离与天体大小为观察性缩放</text>';
+  rows=cosmicRow('日地距离',f(g.earth.rAU,4)+' AU · '+Math.round(g.earth.distKm).toLocaleString('zh-CN')+' km')+cosmicRow('地月距离',Math.round(g.moon.distKm).toLocaleString('zh-CN')+' km')+cosmicRow('月相',phase+' · '+f(g.moon.illum*100,0)+'% 照亮')+cosmicRow('太阳黄经',f(data.solar.longitudeDeg)+'°');
+  status='日地月 · 真实历表';explain='以地球为观察起点，同一画面呈现太阳方向、地球受照半球、月球位置与月相。位置和读数来自 Astronomy Engine；距离与天体大小为观察性缩放，不是统一比例模型。';
+ }else if(cosmicScale==='solar'){
+  const s=data.solar,R=150,px=cx+R*s.xAu/s.distanceAu,py=cy-R*s.yAu/s.distanceAu,orb=orbitPath(d.getUTCFullYear(),{cx,cy,orbitRadiusPx:R,samples:120}),qx=px+dx/ml*32,qy=py+dy/ml*32;
+  svg+=(orb?'<path d="'+orb.path+'" fill="none" stroke="#58758d" stroke-width="1.4"/>':'')+'<line x1="'+cx+'" y1="'+cy+'" x2="'+px+'" y2="'+py+'" stroke="#d9bd86" stroke-dasharray="4 5"/><circle cx="'+cx+'" cy="'+cy+'" r="15" fill="url(#cSun)"/><text x="'+cx+'" y="'+(cy+42)+'" text-anchor="middle" fill="#f1dfb9">太阳</text><circle cx="'+px+'" cy="'+py+'" r="9" fill="url(#cEarth)" stroke="#a7d9df"/><circle cx="'+qx+'" cy="'+qy+'" r="4.5" fill="#cfd8e2"/><text x="'+(px+14)+'" y="'+(py-13)+'" fill="#dce5ec" font-size="12">地球</text><text x="24" y="32" fill="#91a2b4" font-size="10">SOLAR SYSTEM · HELIOCENTRIC VIEW</text><text x="24" y="392" fill="#91a2b4" font-size="10">轨道位置来自真实历表 · 月球轨道与天体大小已放大</text>';
+  rows=cosmicRow('地球日心黄经',f(s.longitudeDeg)+'°')+cosmicRow('日地距离',f(s.distanceAu,4)+' AU · '+f(s.distanceLightMinutes)+' 光分')+cosmicRow('公转方向',f(s.velocityDir.x)+', '+f(s.velocityDir.y))+cosmicRow('当前月相',phase+' · '+f(g.moon.illum*100,0)+'%');
+  status='太阳系 · 真实历表';explain='以太阳为中心，地球位置和轨道形状由真实日心历表计算。月球轨道及天体大小经过放大，图中不代表统一空间比例。';
+ }else{
+  svg+='<ellipse cx="396" cy="214" rx="300" ry="106" fill="#273d5a" opacity=".16" stroke="#7189a1"/><ellipse cx="396" cy="214" rx="250" ry="76" fill="none" stroke="#526d85" stroke-dasharray="3 7"/><ellipse cx="396" cy="214" rx="185" ry="48" fill="none" stroke="#526d85" opacity=".5"/><circle cx="565" cy="214" r="8" fill="#e4ca98"/><text x="565" y="248" text-anchor="middle" fill="#f1dfb9" font-size="13">银河系银心方向</text><path d="M228 214L549 214" stroke="#d9bd86" stroke-dasharray="5 6" marker-end="url(#cArrow)"/><circle cx="228" cy="214" r="7" fill="#8fcbd2"/><text x="228" y="188" text-anchor="middle" fill="#dce5ec" font-size="13">太阳系</text><text x="24" y="32" fill="#91a2b4" font-size="10">MILKY WAY · GALACTIC CONTEXT</text><text x="24" y="392" fill="#91a2b4" font-size="10">银河结构为概念性示意，不表示实时银河观测</text>';
+  rows=cosmicRow('太阳距银心',GALACTIC_MODEL.centerDistanceKpc.toFixed(1)+' kpc · 约 2.6 万光年')+cosmicRow('银道面高度','约 '+GALACTIC_MODEL.sunHeightPc+' pc（模型参数）')+cosmicRow('绕银心周期','约 '+(GALACTIC_MODEL.orbitalPeriodMyr/100)+' 亿年（模型参数）')+cosmicRow('所在区域','银河猎户臂附近');
+  status='银河环境 · 模型示意';explain='银河系画面只用于建立宏观空间感。银心距离、银道面高度和绕银心周期是常用模型参数，不是实时测量；不声称展示银河系实时全景。';
+ }
+ box.innerHTML=svg;readout.innerHTML=rows;if(note)note.textContent=explain;$('cosmicStatus').textContent=status;
 }
 
 function renderYinYangCurve(d) {
@@ -1080,11 +1016,11 @@ $('layerToggles').addEventListener('click', e => {
   setDisplay(layer, next);
 });
 
-$('cosmicTabs').addEventListener('click', e => {
-  const btn = e.target.closest('button[data-cosmic]');
+$('cosmicScales').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-cosmic-scale]');
   if (!btn) return;
-  cosmicTier = btn.dataset.cosmic;
-  document.querySelectorAll('#cosmicTabs button[data-cosmic]').forEach(b =>
+  cosmicScale = btn.dataset.cosmicScale;
+  document.querySelectorAll('#cosmicScales button[data-cosmic-scale]').forEach(b =>
     b.setAttribute('aria-pressed', String(b === btn)));
   renderCosmicLocation(currentDate());
 });
