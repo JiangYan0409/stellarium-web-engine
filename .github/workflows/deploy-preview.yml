@@ -1,0 +1,52 @@
+name: Deploy Universe Clock preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/cosmic-now-scene-v1.2.0
+    paths:
+      - "universe-clock/**"
+      - ".github/workflows/deploy-preview.yml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: universe-clock-preview
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout preview branch
+        uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Verify static app entry and engine assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s universe-clock/index.html
+          test -s universe-clock/src/main.js
+          test -s universe-clock/public/engine/stellarium-web-engine.js
+          test -s universe-clock/public/engine/stellarium-web-engine.wasm
+          test -s universe-clock/public/skydata/stars/base/properties
+          echo "Static app entry and required Stellarium assets are present."
+
+      - name: Upload Universe Clock site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: universe-clock
+
+      - name: Deploy preview
+        id: deployment
+        uses: actions/deploy-pages@v4
