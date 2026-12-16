@@ -126,6 +126,23 @@ export function dayLengthYear(lat, lon, elev, baseDate) {
   }
 }
 
+// 二分二至的权威交接时刻（Astronomy Engine Seasons，UTC）。用于年曲线节点标注。
+export function quarterTerms(year) {
+  if (!available()) return null;
+  try {
+    const s = Astronomy.Seasons(year);
+    return {
+      spring: s.mar_equinox.date,
+      summer: s.jun_solstice.date,
+      autumn: s.sep_equinox.date,
+      winter: s.dec_solstice.date
+    };
+  } catch (err) {
+    console.warn('[astronomy] quarterTerms failed', err);
+    return null;
+  }
+}
+
 // 太阳视黄经（度）。节气求根依赖此函数。
 export function sunEclipticLongitude(date) {
   if (!available()) return null;

@@ -8,7 +8,7 @@ import {
   loadPersistedObserver, restoreObserver
 } from './state.js';
 import { StellariumAdapter } from './stellarium-adapter.js';
-import { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear, engineStatus } from './astronomy.js';
+import { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear, quarterTerms, engineStatus } from './astronomy.js';
 import { termDetails, phenology } from './solar-terms.js';
 import { seasonDetails, SEASON_NOTE } from './seasons.js';
 import { subsolarPoint, earthOrbit, subsolarZone } from './earth-sun.js';
@@ -251,13 +251,14 @@ function renderEasternSystem(d) {
   }
 }
 
-// 阴阳消长年曲线（依赖纬度；缓存按地点）
+// 阴阳消长年曲线 V0.9.6：自适应纵轴 + 阴阳双色填充 + 二分二至 + 今日浮窗
 function renderYinYangCurve(d) {
   const lat = S.observer.lat;
   if (lat == null) {
     $('yyStatus').textContent = '需要地点';
     $('yyNote').textContent = '确定观测地点后，即可显示当地一年内的日照长短变化。阴阳不是物理测量。';
-    $('yyPath').setAttribute('d', '');
+    ['yyPath', 'yyAreaYang', 'yyAreaYin'].forEach(id => $(id).setAttribute('d', ''));
+    $('yyCallout').classList.remove('show');
     return;
   }
   const key = `${lat.toFixed(2)},${S.observer.lon.toFixed(2)},${S.observer.elev}`;
@@ -269,27 +270,107 @@ function renderYinYangCurve(d) {
     $('yyStatus').textContent = '历表未加载';
     return;
   }
-  const X0 = 10, X1 = 350, Y0 = 8, Y1 = 142;
-  const minH = 0, maxH = 24;
-  const pts = data.map((p, i) => {
-    const x = X0 + (X1 - X0) * (i / (data.length - 1));
-    const h = p.hours == null ? 12 : p.hours;
-    const y = Y1 - (Y1 - Y0) * ((h - minH) / (maxH - minH));
-    return [x, y];
-  });
-  $('yyPath').setAttribute('d', pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' '));
-  // 当前日期在一年中的位置
-  const start = Date.UTC(d.getUTCFullYear(), 0, 1);
-  const frac = Math.max(0, Math.min(1, (d.getTime() - start) / (365.2422 * 86400000)));
-  const nowX = X0 + (X1 - X0) * frac;
-  const idx = Math.min(data.length - 1, Math.round(frac * (data.length - 1)));
-  const h = data[idx] && data[idx].hours != null ? data[idx].hours : 12;
-  const nowY = Y1 - (Y1 - Y0) * ((h - minH) / (maxH - minH));
+
+  const X0 = 34, X1 = 350, Y0 = 10, Y1 = 166;
+  const year = d.getUTCFullYear();
+  const start = Date.UTC(year, 0, 1);
+  const YEAR_MS = 365.2422 * 86400000;
+  const xFor = ms => X0 + (X1 - X0) * Math.max(0, Math.min(1, (ms - start) / YEAR_MS));
+  const hours = data.map(p => p.hours == null ? 12 : p.hours);
+  const minH = Math.min(...hours), maxH = Math.max(...hours);
+  // 自适应量程：始终包含 12h 平分线，留 15% 边距，并夹在 0–24h
+  const pad = Math.max(0.5, (maxH - minH) * 0.15);
+  const lo = Math.max(0, Math.min(minH, 12) - pad);
+  const hi = Math.min(24, Math.max(maxH, 12) + pad);
+  const yFor = h => Y1 - (Y1 - Y0) * ((h - lo) / (hi - lo || 1));
+  const y12 = yFor(12);
+  const interpHours = ms => {
+    if (ms <= data[0].t.getTime()) return hours[0];
+    if (ms >= data[data.length - 1].t.getTime()) return hours[hours.length - 1];
+    for (let i = 1; i < data.length; i++) {
+      const t0 = data[i - 1].t.getTime(), t1 = data[i].t.getTime();
+      if (ms <= t1) {
+        const f = (ms - t0) / (t1 - t0 || 1);
+        return hours[i - 1] + (hours[i] - hours[i - 1]) * f;
+      }
+    }
+    return 12;
+  };
+
+  const pts = data.map((p, i) => [xFor(p.t.getTime()), yFor(hours[i])]);
+  const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+  $('yyPath').setAttribute('d', line);
+  // 阳区=曲线下方向下封底再裁到平分线以上；阴区=曲线上方向顶封口再裁到平分线以下
+  $('yyAreaYang').setAttribute('d', line + ` L ${X1} ${Y1} L ${X0} ${Y1} Z`);
+  $('yyAreaYin').setAttribute('d', line + ` L ${X1} ${Y0} L ${X0} ${Y0} Z`);
+
+  $('yyBalance').setAttribute('y1', y12.toFixed(1));
+  $('yyBalance').setAttribute('y2', y12.toFixed(1));
+  $('yyBalanceLabel').setAttribute('y', (y12 - 3).toFixed(1));
+  const clipYang = document.querySelector('#yyClipYang rect');
+  const clipYin = document.querySelector('#yyClipYin rect');
+  clipYang.setAttribute('y', Y0); clipYang.setAttribute('height', Math.max(0, y12 - Y0).toFixed(1));
+  clipYin.setAttribute('y', y12.toFixed(1)); clipYin.setAttribute('height', Math.max(0, Y1 - y12).toFixed(1));
+
+  // 纵轴与月份刻度
+  const label = (x, y, text, anchor = 'end') =>
+    `<text x="${x}" y="${y}" font-size="8" fill="#91a2b4" text-anchor="${anchor}">${text}</text>`;
+  let axis = label(30, Y0 + 3, hi.toFixed(1) + 'h') + label(30, y12 + 3, '12h') + label(30, Y1, lo.toFixed(1) + 'h');
+  axis += label(xFor(start), 182, '1月', 'start') + label(xFor(Date.UTC(year, 6, 1)), 182, '7月', 'middle');
+  axis += label(xFor(Date.UTC(year + 1, 0, 1)), 182, '12月', 'end');
+  $('yyAxis').innerHTML = axis;
+
+  // 二分二至（真实天文交接时刻 → 映射到年轴）
+  const qt = quarterTerms(year);
+  let marks = '';
+  if (qt) {
+    const terms = [
+      ['春分', qt.spring], ['夏至', qt.summer],
+      ['秋分', qt.autumn], ['冬至', qt.winter]
+    ];
+    const seen = new Set();
+    terms.forEach(([name, date], i) => {
+      if (!date || seen.has(date.getTime())) return;
+      seen.add(date.getTime());
+      const ms = date.getTime();
+      if (ms < start || ms > start + YEAR_MS) return;
+      const x = xFor(ms), h = interpHours(ms), y = yFor(h);
+      const color = h >= 12 ? '#e4c68f' : '#8fcbd2';
+      marks += `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x.toFixed(1)}" y2="${Y1}" stroke="${color}" stroke-width="0.6" stroke-dasharray="2 3" opacity="0.55"/>`;
+      marks += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6" fill="${color}"/>`;
+      marks += `<text x="${x.toFixed(1)}" y="193" font-size="8" fill="#a9bacb" text-anchor="middle">${name}</text>`;
+    });
+  }
+  $('yyTermMarks').innerHTML = marks;
+
+  // 今日位置与浮窗
+  const nowMs = d.getTime();
+  const nowX = xFor(nowMs);
+  const h = interpHours(nowMs);
+  const nowY = yFor(h);
   $('yyNow').setAttribute('x1', nowX.toFixed(1)); $('yyNow').setAttribute('x2', nowX.toFixed(1));
+  $('yyNow').setAttribute('y1', Y0); $('yyNow').setAttribute('y2', Y1);
   $('yyNowDot').setAttribute('cx', nowX.toFixed(1)); $('yyNowDot').setAttribute('cy', nowY.toFixed(1));
+  $('yyCalloutText').textContent = `今日 昼 ${h.toFixed(1)}h · 夜 ${(24 - h).toFixed(1)}h`;
+  $('yyCallout').style.left = Math.max(16, Math.min(84, nowX / 360 * 100)).toFixed(2) + '%';
+  $('yyCallout').style.top = (nowY / 196 * 100).toFixed(2) + '%';
+  $('yyCallout').classList.toggle('below', nowY < 34);
+  $('yyCallout').classList.add('show');
+
+  // KPI：今日昼夜 + 全年极值（附真实日期）
+  $('yyTodayDay').textContent = h.toFixed(1) + ' h';
+  $('yyTodayNight').textContent = (24 - h).toFixed(1) + ' h';
+  let maxIdx = 0, minIdx = 0;
+  hours.forEach((v, i) => { if (v > hours[maxIdx]) maxIdx = i; if (v < hours[minIdx]) minIdx = i; });
+  $('yyYearMax').textContent = hours[maxIdx].toFixed(1) + ' h';
+  $('yyYearMin').textContent = hours[minIdx].toFixed(1) + ' h';
+  const fmtMD = ms => new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(ms));
+  $('yyYearMaxWhen').textContent = fmtMD(data[maxIdx].t.getTime()) + ' 前后';
+  $('yyYearMinWhen').textContent = fmtMD(data[minIdx].t.getTime()) + ' 前后';
+
   $('yyStatus').textContent = `昼长 ${h.toFixed(1)} h`;
   const extreme = data.some(p => p.extreme);
-  $('yyNote').textContent = '曲线为当地一年日照长度（真实天文计算）。' +
+  $('yyNote').textContent = '曲线为当地一年日照长度（真实天文计算），纵轴按当地范围自适应。' +
     (extreme ? '本地存在极昼或极夜。' : '') +
     ' 昼长为阳、夜长为阴，此消彼长；阴阳是认知框架，不是物理测量。';
 }

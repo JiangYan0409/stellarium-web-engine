@@ -9,7 +9,7 @@ const Astro = require('astronomy-engine');
 // 挂载为全局，供 src/* 模块（浏览器里读 window.Astronomy）在 Node 下读取
 globalThis.Astronomy = Astro;
 
-const { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear } = await import('../src/astronomy.js');
+const { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear, quarterTerms } = await import('../src/astronomy.js');
 const { termDetails } = await import('../src/solar-terms.js');
 const { seasonDetails } = await import('../src/seasons.js');
 const { subsolarPoint, earthOrbit } = await import('../src/earth-sun.js');
@@ -117,6 +117,15 @@ section('阶段D 阴阳消长年曲线');
   ok('北极圈存在极昼/极夜（24h 与 0h）',
     polar && polar.some(p => p.hours === 24) && polar.some(p => p.hours === 0),
     `极昼 ${polar?.filter(p => p.hours === 24).length} 点 / 极夜 ${polar?.filter(p => p.hours === 0).length} 点`);
+}
+{
+  const qt = quarterTerms(2026);
+  const md = d => d ? `${d.getUTCMonth() + 1}/${d.getUTCDate()}` : 'null';
+  ok('二分二至返回四个权威时刻', qt && ['spring', 'summer', 'autumn', 'winter'].every(k => qt[k] instanceof Date),
+    qt ? `${md(qt.spring)} ${md(qt.summer)} ${md(qt.autumn)} ${md(qt.winter)}` : 'null');
+  ok('二分二至按春夏秋冬顺序递增', qt &&
+    qt.spring < qt.summer && qt.summer < qt.autumn && qt.autumn < qt.winter,
+    qt ? `${md(qt.spring)}→${md(qt.winter)}` : 'null');
 }
 
 // 光污染联动：Bortle 等级 → 人眼极限星等（模拟，非实测）
