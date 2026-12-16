@@ -8,7 +8,7 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308111d'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23d9c9a3' stroke-width='1.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23d9c9a3'/%3E%3C/svg%3E">
-<title>宇宙万象时钟 · V1.0.1 点击选星与详情联动</title>
+<title>宇宙万象时钟 · V1.1.0 宇宙坐标与点击选星</title>
 <link rel="stylesheet" href="./styles.css">
 <style>
 /* V0.7 新增：引擎画布与状态覆盖层（沿用 V0.5 配色变量） */
@@ -68,6 +68,17 @@
 .yy-tools .yy-zoom-label{min-width:54px;text-align:center}
 .yy-tools .yy-tool-hint{font-size:10px;color:var(--muted);margin-left:auto}
 @media(max-width:650px){.yy-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.yy-kpi small{display:none}.yy-tools .yy-tool-hint{margin-left:0;width:100%}}
+.cosmic-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.cosmic-tabs .small[aria-pressed=true]{border-color:var(--gold);color:var(--gold2)}
+.cosmic-stage{margin-top:12px;border:1px solid var(--line);border-radius:14px;background:#07121d;overflow:hidden}
+.cosmic-svg{display:block;width:100%;height:auto}
+.cosmic-readout{margin-top:10px;font-size:11px;color:#aebfcd;line-height:1.75}
+.cosmic-row{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #203346;padding:6px 0}
+.cosmic-row:first-child{border-top:0}
+.cosmic-row b{color:var(--gold2);font-weight:500;text-align:right}
+.cosmic-badge{display:inline-block;border:1px solid #3a5365;border-radius:99px;padding:2px 7px;font-size:10px;color:#b6c8d5;margin-left:6px}
+.cosmic-badge.model{border-color:#715c3e;color:#d9bd86}
+.cosmic-badge.schematic{border-color:#3f5c6d;color:#8fcbd2}
 .curve-note{font-size:11px;color:var(--muted);line-height:1.7;margin-top:6px}
 .kv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .kv{background:#0c1926;border:1px solid var(--line);border-radius:10px;padding:9px 11px}
@@ -213,6 +224,27 @@
     <div class="os-hint">拖动滑块，地球沿真实轨道公转、月球随之运行；下方阴阳消长曲线的今日标记同步移动。也可直接点击/拖动下方曲线定位日期。</div>
   </div>
   <div class="curve-note">从黄道北极俯视的日心视角：地球位置、日地距离、月球地心黄经、月球距离与月相、轨道椭圆与二分二至/近日远日点，均由 Astronomy Engine 真实历表计算。地球与月球的<strong>昼夜半球</strong>按阳光照射方向绘制，<strong>地轴指向</strong>在公转中保持不变（N 为北，四季成因）。为便于观察，天体圆点大小与月球轨道半径做了放大，非真实比例；二分二至标记按真实交接时刻定位（冬至在上、夏至在下）。</div>
+</section>
+
+<!-- V1.1.0：宇宙坐标 —— 三层精度，分别标注 -->
+<section class="panel" id="cosmicPanel">
+  <div class="panel-head"><div>
+    <h3>宇宙坐标 · 此刻地球在哪里</h3>
+    <div class="sub">从太阳系真实历表，逐级放大到银河系模型与大尺度示意。层级越高，精度越低；每一层都单独标注数据来源。</div>
+  </div><span class="status" id="cosmicStatus">计算中</span></div>
+
+  <div class="cosmic-tabs" id="cosmicTabs">
+    <button class="small" type="button" data-cosmic="solar" aria-pressed="true">太阳系 · 实时</button>
+    <button class="small" type="button" data-cosmic="galactic" aria-pressed="false">银河系 · 近似</button>
+    <button class="small" type="button" data-cosmic="universe" aria-pressed="false">宇宙尺度 · 示意</button>
+  </div>
+
+  <div class="cosmic-stage">
+    <svg class="cosmic-svg" id="cosmicSvg" viewBox="0 0 360 240" role="img" aria-label="此刻地球在宇宙中的位置分层示意图"></svg>
+  </div>
+
+  <div class="cosmic-readout" id="cosmicReadout"></div>
+  <div class="curve-note" id="cosmicNote">太阳系层使用 Astronomy Engine 日心向量；银河系层使用 IAU 银道坐标和常用银河参数；宇宙尺度层仅表达数量级关系，尺寸均非等比。</div>
 </section>
 
 <!-- 阶段D：阴阳消长长期曲线 -->
@@ -446,7 +478,7 @@
 </section>
 
 </aside></div>
-<div class="footer">宇宙万象时钟 · V1.0.1 · 阶段 A–E 完成 · 日地月↔阴阳双向联动</div>
+<div class="footer">宇宙万象时钟 · V1.1.0 · 阶段 A–E 完成 · 宇宙坐标三层精度 · 日地月↔阴阳双向联动</div>
 </div>
 <div class="toast" id="toast"></div>
 <div class="stale-notice" id="staleNotice" style="display:none">
@@ -460,7 +492,7 @@
 <!-- 版本错配自检：脚本带 ?v= 版本参数绕过缓存；若 2.5s 后新脚本未报告加载，
      说明浏览器仍在使用旧缓存脚本（页面新、脚本旧的错配会导致交互全部失效），给出明确提示。 -->
 <script>
-  window.__UC_EXPECT_VERSION = '1.0.1';
+  window.__UC_EXPECT_VERSION = '1.1.0';
   setTimeout(function () {
     if (window.__UC_LOADED_VERSION !== window.__UC_EXPECT_VERSION) {
       var b = document.getElementById('staleNotice');
@@ -469,5 +501,5 @@
   }, 2500);
 </script>
 <script src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
-<script type="module" src="./src/main.js?v=1.0.1"></script>
+<script type="module" src="./src/main.js?v=1.1.0"></script>
 </body></html>

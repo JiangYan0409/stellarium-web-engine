@@ -15,6 +15,7 @@ const { seasonDetails } = await import('../src/seasons.js');
 const { subsolarPoint, earthOrbit } = await import('../src/earth-sun.js');
 const { bortleToMag, setBortle, universeState } = await import('../src/state.js');
 const { lookDirection, OrientationSmoother, normalizeAzimuth } = await import('../src/orientation.js');
+const { cosmicLocation, GALACTIC_MODEL, LARGE_SCALE_LEVELS } = await import('../src/cosmic-location.js');
 
 let pass = 0, fail = 0;
 function ok(name, cond, detail = '') {
@@ -262,6 +263,27 @@ section('设备朝向跟随（方位 + 仰角）');
   const rtLon = ems.earthMoonSunGeometry(rt).earth.lon;
   const rtDiff = Math.abs(((rtLon - 200 + 540) % 360) - 180);
   ok('黄经→日期→黄经闭合', rtDiff < 0.5, `目标200° 回算${rtLon.toFixed(2)}°`);
+}
+
+// V1.1.0 宇宙坐标三层数据
+section('V1.1.0 宇宙坐标：太阳系真实历表 + 银河系模型 + 大尺度示意');
+{
+  const d = D('2026-12-16T14:00:00Z');
+  const c = cosmicLocation(d);
+  ok('宇宙坐标数据可用', !!c);
+  ok('日地距离在真实范围内', c && c.solar.distanceAu > 0.98 && c.solar.distanceAu < 1.02,
+    c && c.solar.distanceAu.toFixed(4));
+  ok('日心黄经 0-360', c && c.solar.longitudeDeg >= 0 && c.solar.longitudeDeg < 360);
+  ok('地轴黄道投影为有效方向', !!c && Math.abs(Math.hypot(c.solar.axisDirEcl.x, c.solar.axisDirEcl.y) - 1) < 1e-6);
+  ok('公转方向为真实单位向量', !!c && Math.abs(Math.hypot(c.solar.velocityDir.x, c.solar.velocityDir.y) - 1) < 1e-6);
+  const c2 = cosmicLocation(new Date(d.getTime() + 86400000));
+  const lonDiff = ((c2.solar.longitudeDeg - c.solar.longitudeDeg + 540) % 360) - 180;
+  ok('日心黄经随真实日期推进', Math.abs(lonDiff) > 0.8 && Math.abs(lonDiff) < 1.2,
+    `24h Δ=${lonDiff.toFixed(3)}°`);
+  ok('银道方向 l 在 0-360', c.galactic.earthGalacticLongitude >= 0 && c.galactic.earthGalacticLongitude < 360);
+  ok('银道方向 b 在 -90..90', Math.abs(c.galactic.earthGalacticLatitude) <= 90);
+  ok('银心距离模型为常用值', GALACTIC_MODEL.centerDistanceKpc > 7 && GALACTIC_MODEL.centerDistanceKpc < 9);
+  ok('大尺度层级共 5 层', LARGE_SCALE_LEVELS.length === 5);
 }
 
 console.log(`\n===== 结果：${pass} 通过 / ${fail} 失败 =====`);
