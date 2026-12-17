@@ -1,10 +1,10 @@
-// 宇宙万象时钟 V2.0.0 —— 产品主控
+// 宇宙万象时钟 V2.0.1 —— 产品主控
 // 职责：UI 事件 -> universeState -> Adapter / 数据模块；不直接调用引擎内部 API。
 // 版本标记：供 index.html 的版本错配自检读取，确认加载的是当前脚本而非旧缓存。
 // 模块 import 是提升执行的，本文件顶层代码一旦跑到就说明新脚本已生效，
 // 主动收起可能已被定时器提前弹出的"旧脚本"提示（自检定时器可能早于模块加载完成）。
-try { window.__UC_LOADED_VERSION = '2.0.0'; } catch (_) {}
-if (window.__UC_LOADED_VERSION === '2.0.0') {
+try { window.__UC_LOADED_VERSION = '2.0.1'; } catch (_) {}
+if (window.__UC_LOADED_VERSION === '2.0.1') {
   try {
     var _sn = document.getElementById('staleNotice');
     if (_sn) _sn.style.display = 'none';
@@ -16,17 +16,17 @@ import {
   setLive, setExplore, shiftTime, setObserver, setView, setDisplay,
   setBortle, bortleToMag,
   loadPersistedObserver, restoreObserver
-} from './state.js?v=2.0.0';
-import { StellariumAdapter } from './stellarium-adapter.js?v=2.0.0';
-import { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear, quarterTerms, engineStatus } from './astronomy.js?v=2.0.0';
-import { termDetails, phenology } from './solar-terms.js?v=2.0.0';
-import { seasonDetails, SEASON_NOTE } from './seasons.js?v=2.0.0';
-import { subsolarPoint, subsolarZone } from './earth-sun.js?v=2.0.0';
-import { earthMoonSunGeometry, orbitPath, seasonPositions, litRegionPath } from './earth-moon-sun.js?v=2.0.0';
-import { GALACTIC_MODEL, LARGE_SCALE_LEVELS } from './cosmic-location.js?v=2.0.0';
-import { fetchCurrentWeather, renderWeather, clearWeather } from './weather.js?v=2.0.0';
-import { lookDirection, OrientationSmoother } from './orientation.js?v=2.0.0';
-import { buildDetails, explainBrightness, brightnessRatio } from './object-details.js?v=2.0.0';
+} from './state.js?v=2.0.1';
+import { StellariumAdapter } from './stellarium-adapter.js?v=2.0.1';
+import { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear, quarterTerms, engineStatus } from './astronomy.js?v=2.0.1';
+import { termDetails, phenology } from './solar-terms.js?v=2.0.1';
+import { seasonDetails, SEASON_NOTE } from './seasons.js?v=2.0.1';
+import { subsolarPoint, subsolarZone } from './earth-sun.js?v=2.0.1';
+import { earthMoonSunGeometry, orbitPath, seasonPositions, litRegionPath } from './earth-moon-sun.js?v=2.0.1';
+import { renderCosmicScales } from './cosmic-scales.js?v=2.0.1';
+import { fetchCurrentWeather, renderWeather, clearWeather } from './weather.js?v=2.0.1';
+import { lookDirection, OrientationSmoother } from './orientation.js?v=2.0.1';
+import { buildDetails, explainBrightness, brightnessRatio } from './object-details.js?v=2.0.1';
 
 const $ = id => document.getElementById(id);
 const DAY = 86400000;
@@ -393,7 +393,7 @@ function renderEasternSystem(d) {
 
   // 真实日-地-月位置示意（黄道面俯视）
   renderEarthMoonSun(d);
-  renderCosmicLocation();
+  renderCosmicScales(d, { paused: !!(S.time && S.time.paused) });
   renderRelationExplain(d);
 }
 
@@ -469,35 +469,6 @@ function renderEarthMoonSun(d) {
 }
 
 // 阴阳消长年曲线 V0.9.6：自适应纵轴 + 阴阳双色填充 + 二分二至 + 今日浮窗
-// ---------- V2.0.0：宇宙尺度层（背景认知，静态示意） ----------
-function cosmicRow(label, value) {
-  return `<div class="cosmic-row"><span>${label}</span><b>${value}</b></div>`;
-}
-
-// 宇宙尺度只做背景认知：固定表达层级包含关系，不随时间滚动，也不制造“宇宙实时定位仪”。
-function renderCosmicLocation() {
-  const box = $('cosmicSvg'), readout = $('cosmicReadout'), note = $('cosmicNote');
-  if (!box || !readout) return;
-  const radii = [22, 44, 66, 88, 110];
-  const labels = ['太阳系', '银河系', '本星系群', '拉尼亚凯亚', '可观测宇宙'];
-  let svg = `<defs><marker id="cosmicArrow" viewBox="0 0 10 10" refX="8" refY="5"
-    markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-    <path d="M2 1L8 5L2 9" fill="none" stroke="#e4ca98" stroke-width="1.5" stroke-linecap="round"/></marker></defs>`
-    + `<circle cx="180" cy="120" r="4" fill="#e4ca98"/>`;
-  radii.forEach((r, i) => {
-    svg += `<circle cx="180" cy="120" r="${r}" fill="none" stroke="${i % 2 ? '#3c5b72' : '#2b455b'}" stroke-width="${i === 4 ? 1.2 : 0.9}"/>`;
-    const y = i < 3 ? 120 - r + 10 : 120 + r - 5;
-    svg += `<text x="184" y="${y}" font-size="8" fill="#a9bacb">${labels[i]}</text>`;
-  });
-  svg += `<text x="18" y="232" font-size="9" fill="#91a2b4">仅表示包含关系 · 尺寸严重非等比</text>`;
-  box.innerHTML = svg;
-  readout.innerHTML = LARGE_SCALE_LEVELS.map(x => cosmicRow(x.name, x.scale)).join('')
-    + cosmicRow('太阳距银心', `${GALACTIC_MODEL.centerDistanceKpc.toFixed(1)} kpc（模型参数）`)
-    + cosmicRow('绕银心周期', `约 ${(GALACTIC_MODEL.orbitalPeriodMyr / 100).toFixed(1)} 亿年（模型参数）`);
-  if (note) note.textContent = '宇宙尺度层只表达“太阳系 ⊂ 银河系 ⊂ 本星系群 ⊂ 拉尼亚凯亚 ⊂ 可观测宇宙”的包含关系与数量级；为背景认知示意，不声称实时位置、运动方向或精确距离，尺寸非等比。银河参数为常用模型值，不是此刻实测。';
-  if ($('cosmicStatus')) $('cosmicStatus').textContent = '静态示意';
-}
-
 // 日地月关系层的动态因果解释：把“此刻太阳直射点/月相”翻译成运行关系，而不是堆坐标。
 function renderRelationExplain(d) {
   const el = $('relationExplain');

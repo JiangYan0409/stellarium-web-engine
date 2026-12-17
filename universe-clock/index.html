@@ -8,7 +8,7 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308111d'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23d9c9a3' stroke-width='1.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23d9c9a3'/%3E%3C/svg%3E">
-<title>宇宙万象时钟 · V2.0.0 星空主场景与天地注解</title>
+<title>宇宙万象时钟 · V2.0.1 星空主场景与三尺度运转</title>
 <link rel="stylesheet" href="./styles.css">
 <style>
 /* V0.7 新增：引擎画布与状态覆盖层（沿用 V0.5 配色变量） */
@@ -79,7 +79,7 @@
 .cosmic-badge{display:inline-block;border:1px solid #3a5365;border-radius:99px;padding:2px 7px;font-size:10px;color:#b6c8d5;margin-left:6px}
 .cosmic-badge.model{border-color:#715c3e;color:#d9bd86}
 .cosmic-badge.schematic{border-color:#3f5c6d;color:#8fcbd2}
-/* V2.0.0 左右分栏 + 联动注解层 */
+/* V2.0.1 左右分栏 + 联动注解层 */
 .scene-layout{grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start}
 .scene-layout .sky-frame{height:clamp(460px,58vh,640px)}
 .annotation-rail{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -104,6 +104,15 @@
 .calib-grid .side-row:first-of-type{border-top:0}
 .yinyang-mini{margin-top:10px;padding-top:8px;border-top:1px solid #203346}
 .util-card>summary{font-size:13px}
+.scale-stack{display:flex;flex-direction:column;gap:9px}
+.scale-card{border:1px solid #26394b;border-radius:12px;background:#07121d;padding:9px 10px 8px}
+.scale-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.scale-title{font-size:12px;color:var(--gold2)}
+.scale-sub{font-size:9px;color:var(--muted);text-align:right}
+.scale-stage{margin-top:5px}
+.scale-svg{display:block;width:100%;height:auto;background:#050d16;border-radius:8px}
+.scale-readout{margin-top:6px;font-size:10px;line-height:1.65;color:#aebfcd}
+.scale-clock{margin-top:2px;font-size:10px;line-height:1.6;color:var(--muted)}
 @media(max-width:980px){.scene-layout{grid-template-columns:1fr}}
 .curve-note{font-size:11px;color:var(--muted);line-height:1.7;margin-top:6px}
 .kv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -444,14 +453,27 @@
   </details>
 
   <details class="layer-card" id="layerCosmic">
-    <summary><span class="layer-badge">层三 · 背景示意</span>宇宙尺度<span class="status" id="cosmicStatus">静态示意</span></summary>
+    <summary><span class="layer-badge">层三 · 三尺度运转</span>宇宙尺度<span class="status" id="cosmicStatus">推演中</span></summary>
     <div class="layer-body">
-<div class="cosmic-stage">
-    <svg class="cosmic-svg" id="cosmicSvg" viewBox="0 0 360 240" role="img" aria-label="此刻地球在宇宙中的位置分层示意图"></svg>
-  </div>
-
-  <div class="cosmic-readout" id="cosmicReadout"></div>
-  <div class="curve-note" id="cosmicNote">太阳系层使用 Astronomy Engine 日心向量；银河系层使用 IAU 银道坐标和常用银河参数；宇宙尺度层仅表达数量级关系，尺寸均非等比。</div>
+      <div class="scale-stack" id="cosmicScales">
+        <section class="scale-card" id="scaleUniverse">
+          <div class="scale-head"><span class="scale-title">① 宇宙级别</span><span class="scale-sub">哈勃膨胀 · 模型示意</span></div>
+          <div class="scale-stage"><svg class="scale-svg" id="scaleUniverseSvg" viewBox="0 0 360 128" role="img" aria-label="宇宙级别：哈勃膨胀示意"></svg></div>
+          <div class="scale-readout" id="scaleUniverseReadout">推演准备中…</div>
+        </section>
+        <section class="scale-card" id="scaleGalaxy">
+          <div class="scale-head"><span class="scale-title">② 银河系级别</span><span class="scale-sub">太阳绕银心 · 模型推演</span></div>
+          <div class="scale-stage"><svg class="scale-svg" id="scaleGalaxySvg" viewBox="0 0 360 128" role="img" aria-label="银河系级别：太阳绕银心运转"></svg></div>
+          <div class="scale-readout" id="scaleGalaxyReadout">推演准备中…</div>
+        </section>
+        <section class="scale-card" id="scaleSolar">
+          <div class="scale-head"><span class="scale-title">③ 太阳系级别</span><span class="scale-sub">地球绕日 + 月球绕地 · 真实历表推演</span></div>
+          <div class="scale-stage"><svg class="scale-svg" id="scaleSolarSvg" viewBox="0 0 360 128" role="img" aria-label="太阳系级别：地球绕日与月球绕地运转"></svg></div>
+          <div class="scale-readout" id="scaleSolarReadout">推演准备中…</div>
+        </section>
+        <div class="scale-clock" id="scaleClock">推演进行中 · 跟随全局时间</div>
+      </div>
+      <div class="curve-note" id="cosmicNote">三尺度运转由全局时间（现实时刻或探索时刻）起步推演：太阳系级别用 Astronomy Engine 真实历表按推演时刻计算；银河系级别为常用银河参数模型（距银心约 8 kpc、绕银心周期约 230 Myr）；宇宙级别为哈勃膨胀示意。为便于观察，画面按各自示意加速运行并明确标注；尺寸非等比，非实时测量。</div>
     </div>
   </details>
 
@@ -498,7 +520,7 @@
     </div>
   </details>
 </aside></div>
-<div class="footer">宇宙万象时钟 · V2.0.0 · 星空主视觉 + 三层联动注解 · 日地月↔节气四时↔星空同步</div>
+<div class="footer">宇宙万象时钟 · V2.0.1 · 星空主视觉 + 三尺度运转注解 · 日地月↔节气四时↔宇宙尺度同步</div>
 </div>
 <div class="toast" id="toast"></div>
 <div class="stale-notice" id="staleNotice" style="display:none">
@@ -512,7 +534,7 @@
 <!-- 版本错配自检：脚本带 ?v= 版本参数绕过缓存；若 2.5s 后新脚本未报告加载，
      说明浏览器仍在使用旧缓存脚本（页面新、脚本旧的错配会导致交互全部失效），给出明确提示。 -->
 <script>
-  window.__UC_EXPECT_VERSION = '2.0.0';
+  window.__UC_EXPECT_VERSION = '2.0.1';
   setTimeout(function () {
     if (window.__UC_LOADED_VERSION !== window.__UC_EXPECT_VERSION) {
       var b = document.getElementById('staleNotice');
@@ -521,5 +543,5 @@
   }, 2500);
 </script>
 <script src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
-<script type="module" src="./src/main.js?v=2.0.0"></script>
+<script type="module" src="./src/main.js?v=2.0.1"></script>
 </body></html>

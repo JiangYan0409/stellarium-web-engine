@@ -13,7 +13,7 @@ const errors = [];
 page.on('pageerror', e => errors.push(String(e)));
 
 await page.goto('http://127.0.0.1:8080/', { waitUntil: 'domcontentloaded' });
-await page.waitForFunction(() => window.__UC_LOADED_VERSION === '2.0.0', { timeout: 30000 });
+await page.waitForFunction(() => window.__UC_LOADED_VERSION === '2.0.1', { timeout: 30000 });
 await page.waitForTimeout(700);
 await page.selectOption('#placePreset', '39.9042,116.4074,43,Beijing');
 await page.waitForTimeout(600);
@@ -88,20 +88,21 @@ check('宇宙尺度层可收起', d.layerOpen.layerCosmic === false);
 
 console.log('\n=== 移动端：单列自适应 ===');
 await page.setViewportSize({ width: 390, height: 844 });
+await page.click('#layerCosmic > summary'); // 展开以测量真实尺度图宽度
 await page.waitForTimeout(250);
 const m = await page.evaluate(() => {
   const main = document.querySelector('main.main').getBoundingClientRect();
   const rail = document.querySelector('.annotation-rail').getBoundingClientRect();
-  const svg = document.getElementById('cosmicSvg').getBoundingClientRect();
+  const svg = document.getElementById('scaleUniverseSvg').getBoundingClientRect();
   const panel = document.getElementById('layerCosmic').getBoundingClientRect();
   return {
     mainW: Math.round(main.width), railW: Math.round(rail.width),
     railTop: Math.round(rail.top), mainBottom: Math.round(main.bottom),
-    svgW: Math.round(svg.width), panelW: Math.round(panel.width)
+    svgW: Math.round(svg.width), panelW: Math.round(panel.width), layerOpen: document.getElementById('layerCosmic').open
   };
 });
 check('移动端单列上下堆叠', Math.abs(m.mainW - m.railW) <= 2 && m.railTop >= m.mainBottom - 2, JSON.stringify(m));
-check('移动端尺度图不溢出', m.svgW <= m.panelW + 1, `${m.svgW} <= ${m.panelW}`);
+check('移动端尺度图不溢出', m.layerOpen === true && m.svgW > 0 && m.svgW <= m.panelW + 1, `${m.svgW} <= ${m.panelW}`);
 
 check('无 JS 错误', errors.length === 0, String(errors.length));
 await browser.close();

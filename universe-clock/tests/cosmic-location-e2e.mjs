@@ -1,5 +1,8 @@
 import { chromium } from 'playwright';
 
+// V2.0.1 宇宙尺度层：三尺度运转（非静态）
+// ① 宇宙级别（哈勃膨胀示意） ② 银河系级别（太阳绕银心，模型推演） ③ 太阳系级别（真实历表推演）
+// 跟随全局时间起步并随现实时钟持续运转；暂停全局时间则推演冻结。
 const browser = await chromium.launch({
   headless: true,
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
@@ -24,51 +27,91 @@ await page.addInitScript(() => {
   });
 });
 await page.goto('http://127.0.0.1:8080/', { waitUntil: 'domcontentloaded' });
-await page.waitForFunction(() => window.__UC_LOADED_VERSION === '2.0.0', { timeout: 30000 });
-await page.waitForTimeout(900);
+await page.waitForFunction(() => window.__UC_LOADED_VERSION === '2.0.1', { timeout: 30000 });
+await page.waitForTimeout(800);
 
 let fail = 0;
 const check = (name, cond, detail = '') => {
   console.log(`${cond ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
   if (!cond) fail++;
 };
-const snap = () => page.evaluate(() => ({
-  status: document.getElementById('cosmicStatus').textContent,
-  rows: document.getElementById('cosmicReadout').textContent,
-  circles: document.querySelectorAll('#cosmicSvg circle').length,
-  note: document.getElementById('cosmicNote').textContent,
-  layerOpen: document.getElementById('layerCosmic').open,
-  tabs: !!document.getElementById('cosmicTabs'),
-  oldScaleBtns: document.querySelectorAll('[data-cosmic],[data-cosmic-scale]').length,
-  date: document.getElementById('dateInput').value
-}));
+const snap = () => page.evaluate(() => {
+  const g = id => document.getElementById(id);
+  const uDots = [...document.querySelectorAll('#scaleUniverseSvg .u-dot')];
+  return {
+    layerOpen: g('layerCosmic').open,
+    status: g('cosmicStatus').textContent,
+    titles: [...document.querySelectorAll('#layerCosmic .scale-title')].map(el => el.textContent.trim()),
+    clock: g('scaleClock').textContent,
+    note: g('cosmicNote').textContent,
+    uRead: g('scaleUniverseReadout').textContent,
+    gRead: g('scaleGalaxyReadout').textContent,
+    sRead: g('scaleSolarReadout').textContent,
+    uDots: uDots.length,
+    uDot0Opacity: uDots[0] ? uDots[0].getAttribute('opacity') : '',
+    armsLen: (g('galaxyArms').getAttribute('d') || '').length,
+    gSun: [g('galaxySun').getAttribute('cx'), g('galaxySun').getAttribute('cy')].join(','),
+    sOrbitLen: (g('solarOrbit').getAttribute('d') || '').length,
+    sEarth: [g('solarEarth').getAttribute('cx'), g('solarEarth').getAttribute('cy')].join(','),
+    sMoon: [g('solarMoon').getAttribute('cx'), g('solarMoon').getAttribute('cy')].join(','),
+    tabs: !!g('cosmicTabs'),
+    oldBtns: document.querySelectorAll('[data-cosmic],[data-cosmic-scale]').length
+  };
+});
 
-console.log('=== 层三 · 宇宙尺度：背景认知，静态示意 ===');
-let d = await snap();
-check('宇宙尺度层默认折叠', d.layerOpen === false, String(d.layerOpen));
-check('不存在旧的三标签/三尺度切换按钮', d.tabs === false && d.oldScaleBtns === 0, `old=${d.oldScaleBtns}`);
-check('状态标注静态示意', d.status === '静态示意', d.status);
-check('列出五级尺度', /太阳系/.test(d.rows) && /银河系/.test(d.rows) && /可观测宇宙/.test(d.rows), d.rows.slice(0, 90));
-check('银河参数明确标注模型', /kpc/.test(d.rows) && /模型参数/.test(d.rows), d.rows.slice(-90));
-check('说明强调非等比与非实时', /非等比/.test(d.note) && /不声称实时/.test(d.note) && /不是此刻实测/.test(d.note), d.note.slice(0, 130));
-check('绘制五层嵌套圆', d.circles >= 5, String(d.circles));
-
-console.log('\n=== 可折叠展开 ===');
+console.log('=== 默认折叠与展开 ===');
+let a = await snap();
+check('宇宙尺度层默认折叠', a.layerOpen === false, String(a.layerOpen));
 await page.click('#layerCosmic > summary');
-d = await snap();
-check('点击后可展开宇宙尺度层', d.layerOpen === true, String(d.layerOpen));
+await page.waitForTimeout(500);
+a = await snap();
+check('展开后为三尺度运转（非静态、非标签页）',
+  a.layerOpen === true && a.tabs === false && a.oldBtns === 0 && a.status === '三尺度运转',
+  `${a.status} old=${a.oldBtns}`);
+check('三个尺度齐全且顺序正确',
+  a.titles.join('|') === '① 宇宙级别|② 银河系级别|③ 太阳系级别', a.titles.join('|'));
+check('宇宙级绘制星系点并标注哈勃膨胀',
+  a.uDots >= 24 && /哈勃膨胀/.test(a.uRead) && /138 亿年/.test(a.uRead), a.uRead.slice(0, 70));
+check('银河系级绘制旋臂与太阳轨道并标注模型',
+  a.armsLen > 100 && /8\.0 kpc/.test(a.gRead) && /220 km\/s/.test(a.gRead) && /模型参数/.test(a.gRead), a.gRead.slice(0, 80));
+check('太阳系级绘制真实轨道并标注真实历表',
+  a.sOrbitLen > 100 && /日地距离/.test(a.sRead) && /AU/.test(a.sRead) && /月相/.test(a.sRead), a.sRead.slice(0, 80));
+check('界面标注各尺度示意加速',
+  /推演进行中/.test(a.clock) && /10 天/.test(a.clock) && /百万年/.test(a.clock) && /亿年/.test(a.clock), a.clock);
+check('说明区分真实历表与模型示意、尺寸非等比',
+  /真实历表/.test(a.note) && /模型/.test(a.note) && /非等比/.test(a.note), a.note.slice(0, 90));
 
-console.log('\n=== 不制造实时感：时间推进不改变宇宙尺度 ===');
-const rowsBefore = d.rows;
-const future = new Date(d.date);
-future.setDate(future.getDate() + 180);
-const pad = n => String(n).padStart(2, '0');
-const futureValue = `${future.getFullYear()}-${pad(future.getMonth() + 1)}-${pad(future.getDate())}T${pad(future.getHours())}:${pad(future.getMinutes())}`;
-await page.fill('#dateInput', futureValue);
+console.log('\n=== 随时间持续运转 ===');
+await page.waitForTimeout(900);
+const b = await snap();
+check('银河系太阳标记随时间移动', a.gSun !== b.gSun, `${a.gSun} → ${b.gSun}`);
+check('太阳系地球位置随时间移动', a.sEarth !== b.sEarth, `${a.sEarth} → ${b.sEarth}`);
+check('宇宙级星系点流动（透明度变化）', a.uDot0Opacity !== b.uDot0Opacity, `${a.uDot0Opacity} → ${b.uDot0Opacity}`);
+check('推演读数持续增长', a.uRead !== b.uRead && /推演 \+/.test(b.uRead), b.uRead.slice(0, 26));
+
+console.log('\n=== 改时间：重新锚定推演起点，太阳系用真实历表 ===');
+await page.fill('#dateInput', '2026-06-21T12:00');
 await page.click('#applyDate');
+await page.waitForTimeout(450);
+const c = await snap();
+check('改时间后太阳系推演从所选日期（6 月）起步', /2026\/06\//.test(c.sRead), c.sRead.slice(0, 36));
+const distJune = parseFloat((c.sRead.match(/距离\s*([\d.]+)\s*AU/) || [])[1]);
+check('夏至前后日地距离接近远日点（>1.01 AU）', distJune > 1.01, `distance=${distJune}`);
+
+console.log('\n=== 暂停全局时间：推演同步冻结/恢复 ===');
+await page.click('#pauseTime');
 await page.waitForTimeout(400);
-d = await snap();
-check('时间推进后宇宙尺度读数保持不变', d.rows === rowsBefore, rowsBefore.slice(0, 40));
+const p1 = await snap();
+await page.waitForTimeout(650);
+const p2 = await snap();
+check('暂停后推演冻结', p1.sEarth === p2.sEarth && p1.gSun === p2.gSun, `${p1.sEarth} / ${p1.gSun}`);
+check('暂停状态明确标注', /暂停/.test(p2.status) && /已暂停/.test(p2.clock), `${p2.status} | ${p2.clock}`);
+await page.click('#pauseTime');
+await page.waitForTimeout(300);
+const p3 = await snap();
+await page.waitForTimeout(650);
+const p4 = await snap();
+check('继续后推演恢复', p3.sEarth !== p4.sEarth || p3.gSun !== p4.gSun, `${p3.sEarth} → ${p4.sEarth}`);
 
 check('无 JS 错误', errors.length === 0, String(errors.length));
 await browser.close();
