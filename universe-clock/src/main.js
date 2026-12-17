@@ -1,10 +1,10 @@
-// 宇宙万象时钟 V2.0.1 —— 产品主控
+// 宇宙万象时钟 V2.0.2 —— 产品主控
 // 职责：UI 事件 -> universeState -> Adapter / 数据模块；不直接调用引擎内部 API。
 // 版本标记：供 index.html 的版本错配自检读取，确认加载的是当前脚本而非旧缓存。
 // 模块 import 是提升执行的，本文件顶层代码一旦跑到就说明新脚本已生效，
 // 主动收起可能已被定时器提前弹出的"旧脚本"提示（自检定时器可能早于模块加载完成）。
-try { window.__UC_LOADED_VERSION = '2.0.1'; } catch (_) {}
-if (window.__UC_LOADED_VERSION === '2.0.1') {
+try { window.__UC_LOADED_VERSION = '2.0.2'; } catch (_) {}
+if (window.__UC_LOADED_VERSION === '2.0.2') {
   try {
     var _sn = document.getElementById('staleNotice');
     if (_sn) _sn.style.display = 'none';
@@ -16,20 +16,21 @@ import {
   setLive, setExplore, shiftTime, setObserver, setView, setDisplay,
   setBortle, bortleToMag,
   loadPersistedObserver, restoreObserver
-} from './state.js?v=2.0.1';
-import { StellariumAdapter } from './stellarium-adapter.js?v=2.0.1';
-import { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear, quarterTerms, engineStatus } from './astronomy.js?v=2.0.1';
-import { termDetails, phenology } from './solar-terms.js?v=2.0.1';
-import { seasonDetails, SEASON_NOTE } from './seasons.js?v=2.0.1';
-import { subsolarPoint, subsolarZone } from './earth-sun.js?v=2.0.1';
-import { earthMoonSunGeometry, orbitPath, seasonPositions, litRegionPath } from './earth-moon-sun.js?v=2.0.1';
-import { renderCosmicScales } from './cosmic-scales.js?v=2.0.1';
-import { fetchCurrentWeather, renderWeather, clearWeather } from './weather.js?v=2.0.1';
-import { lookDirection, OrientationSmoother } from './orientation.js?v=2.0.1';
-import { buildDetails, explainBrightness, brightnessRatio } from './object-details.js?v=2.0.1';
+} from './state.js?v=2.0.2';
+import { StellariumAdapter } from './stellarium-adapter.js?v=2.0.2';
+import { sunDetails, moonDetails, sunEclipticLongitude, dayLengthYear, quarterTerms, engineStatus } from './astronomy.js?v=2.0.2';
+import { termDetails, phenology } from './solar-terms.js?v=2.0.2';
+import { seasonDetails, SEASON_NOTE } from './seasons.js?v=2.0.2';
+import { subsolarPoint, subsolarZone } from './earth-sun.js?v=2.0.2';
+import { earthMoonSunGeometry, orbitPath, seasonPositions, litRegionPath } from './earth-moon-sun.js?v=2.0.2';
+import { renderCosmicScales } from './cosmic-scales.js?v=2.0.2';
+import { fetchCurrentWeather, renderWeather, clearWeather } from './weather.js?v=2.0.2';
+import { lookDirection, OrientationSmoother } from './orientation.js?v=2.0.2';
+import { buildDetails, explainBrightness, brightnessRatio } from './object-details.js?v=2.0.2';
 
 const $ = id => document.getElementById(id);
 const DAY = 86400000;
+const SCENE_TIME_SPAN_DAYS = 182621; // ±500 年宽域时间滑块（不局限一年）
 const YEAR_MS = 365.2422 * DAY;
 // 年历滑块与阴阳曲线共用同一套「年内日期 ↔ 0..1 进度」映射，确保两者联动一致。
 const yearStart = year => Date.UTC(year, 0, 1);
@@ -656,6 +657,10 @@ function render(_state, reason) {
   $('modePill').textContent = isLive ? '● 现实模式' : '◌ 探索模式';
   $('syncLabel').textContent = isLive ? '现实此刻' : '模拟时刻';
   $('timeRange').value = isLive ? 0 : Math.max(-180, Math.min(180, Math.round((d.getTime() - Date.now()) / DAY)));
+  // 宽域时间滑块：与全局时间/主星空同步（±500 年，不局限一年）
+  const wideOffsetDays = Math.round((d.getTime() - Date.now()) / DAY);
+  $('sceneTimeRange').value = Math.max(-SCENE_TIME_SPAN_DAYS, Math.min(SCENE_TIME_SPAN_DAYS, wideOffsetDays));
+  $('sceneTimeLabel').textContent = isLive ? `${fmtDate(d)} · 现实此刻` : `${fmtDate(d)} · 探索`;
   $('dateInput').value = localInput(d);
   $('dateLabel').textContent = fmtDate(d);
   $('clockLabel').textContent = fmtTime(d);
@@ -898,6 +903,12 @@ $('timeRange').addEventListener('input', e => {
   const days = Number(e.target.value);
   if (days === 0) setLive();
   else shiftTime(days * DAY);
+});
+// 宽域时间滑块：拖动即设定全局时间 → 主星空与所有注解层同步联动
+$('sceneTimeRange').addEventListener('input', e => {
+  const days = Number(e.target.value);
+  if (days === 0) { setLive(); toast('已回到现实此刻'); return; }
+  setExplore(new Date(Date.now() + days * DAY));
 });
 $('applyDate').addEventListener('click', () => {
   const v = $('dateInput').value;

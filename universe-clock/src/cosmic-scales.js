@@ -1,4 +1,4 @@
-// V2.0.1 宇宙尺度层：三尺度运转
+// V2.0.2 宇宙尺度层：三尺度运转
 // ① 宇宙级别：哈勃膨胀示意（星系彼此远离），随时间推演循环外流；
 // ② 银河系级别：太阳绕银心，采用常用模型参数（8 kpc / 220 km·s⁻¹ / 230 Myr）；
 // ③ 太阳系级别：按“推演时刻”调用 Astronomy Engine 真实历表（日地月几何）。
@@ -6,16 +6,33 @@
 // 为了在屏幕上看清运转，各尺度按界面标注的“示意加速”运行，暂停全局时间时动画同步暂停。
 // 只有太阳系级别为真实历表位置；银河系与宇宙级别为模型示意，不冒充实测。
 
-import { earthMoonSunGeometry, orbitPath } from './earth-moon-sun.js?v=2.0.1';
-import { GALACTIC_MODEL } from './cosmic-location.js?v=2.0.1';
+import { GALACTIC_MODEL } from './cosmic-location.js?v=2.0.2';
 
 const TAU = Math.PI * 2;
+const RAD = Math.PI / 180;
 const DAY_MS = 86400000;
 const YEAR_MS = 365.2422 * DAY_MS;
 const SQUASH = 0.40;          // 黄道/银道俯视的示意倾角投影
 const UNIVERSE_DOTS = 28;
 const GALAXY_ARMS = 2;
 const ARM_SAMPLES = 22;
+
+// 七政：日、月 + 五星；本图另加地球作为家园标记。
+// 行星位置来自真实历表；轨道显示半径按 r = 60·a^0.4 压缩，否则木星/土星画不进一屏。
+const SOLAR_R0 = 60;
+const SOLAR_EXP = 0.40;
+const SOLAR_PLANETS = [
+  { name: '水星', key: 'Mercury', a: 0.387, r: 2.0, fill: '#c4d2df' },
+  { name: '金星', key: 'Venus', a: 0.723, r: 2.3, fill: '#e8d3a0' },
+  { name: '地球', key: 'Earth', a: 1.0, r: 3.6, fill: '#8fcbd2' },
+  { name: '火星', key: 'Mars', a: 1.524, r: 2.1, fill: '#d9906e' },
+  { name: '木星', key: 'Jupiter', a: 5.203, r: 2.8, fill: '#d8b47a' },
+  { name: '土星', key: 'Saturn', a: 9.537, r: 2.5, fill: '#cbb98a' }
+];
+SOLAR_PLANETS.forEach(p => { p.rpx = SOLAR_R0 * Math.pow(p.a, SOLAR_EXP); });
+
+const astro = () => (typeof window !== 'undefined' ? window.Astronomy : globalThis.Astronomy);
+const norm360 = x => ((x % 360) + 360) % 360;
 
 export const SCALE_SPEEDS = Object.freeze({
   solarDaysPerSec: 10,        // 太阳系：1 秒 ≈ 10 天（真实历表按此推演时刻计算）
@@ -74,18 +91,27 @@ function init() {
     <text x="180" y="79" text-anchor="middle" font-size="7" fill="#d9bd86">银心</text>
     <text x="14" y="16" font-size="8" fill="#91a2b4">银河系 · 太阳绕银心（模型推演）</text>`;
 
-  // ③ 太阳系级别：真实日地月几何（倾斜投影）
+  // ③ 太阳系级别：七政（日月 + 五星）与地球的真实历表位置；轨道半径为示意压缩
+  const orbitRings = SOLAR_PLANETS.map(p =>
+    `<ellipse class="s-orbit" data-name="${p.name}" cx="180" cy="64" rx="${p.rpx.toFixed(1)}" ry="${(p.rpx * SQUASH).toFixed(1)}" fill="none" stroke="#22384a" stroke-width="0.8"/>`).join('');
+  const planetEls = SOLAR_PLANETS.map(p => {
+    const saturnRing = p.key === 'Saturn'
+      ? `<ellipse cx="0" cy="0" rx="4.6" ry="1.4" fill="none" stroke="#cbb98a" stroke-width="0.6"/>` : '';
+    return `<g class="s-planet" data-name="${p.name}">`
+      + `<circle r="${p.r}" fill="${p.fill}" stroke="#081420" stroke-width="0.6"/>`
+      + saturnRing
+      + `<text y="${(-p.r - 3.2).toFixed(1)}" text-anchor="middle" font-size="8" fill="#aebfcd">${p.name.slice(0, 1)}</text>`
+      + `</g>`;
+  }).join('');
   svgS.innerHTML = `
-    <g transform="translate(0 64) scale(1 ${SQUASH}) translate(0 -64)">
-      <path id="solarOrbit" fill="none" stroke="#33506a" stroke-width="1.1"/>
-    </g>
-    <circle cx="180" cy="64" r="16" fill="#e4ca98" opacity=".1"/>
-    <circle cx="180" cy="64" r="7" fill="#e4ca98"/>
-    <circle id="solarEarth" cx="288" cy="64" r="4.6" fill="#8fcbd2" stroke="#e8f3f8" stroke-width=".7"/>
-    <circle id="solarMoon" cx="288" cy="64" r="1.7" fill="#cfd8e2"/>
-    <text id="solarEarthLabel" x="288" y="56" text-anchor="middle" font-size="8" fill="#bfe0e6">地球</text>
-    <text x="180" y="88" text-anchor="middle" font-size="7" fill="#f1dfb9">太阳</text>
-    <text x="14" y="16" font-size="8" fill="#91a2b4">太阳系 · 地球绕日与月球绕地（真实历表推演）</text>`;
+    ${orbitRings}
+    <circle cx="180" cy="64" r="13" fill="#e4ca98" opacity=".12"/>
+    <circle cx="180" cy="64" r="6" fill="#e4ca98"/>
+    <text x="180" y="82" text-anchor="middle" font-size="7" fill="#f1dfb9">太阳</text>
+    <g id="solarMoonOrbit"><ellipse rx="14" ry="${(14 * SQUASH).toFixed(1)}" fill="none" stroke="#36556c" stroke-width="0.6" stroke-dasharray="1 2"/></g>
+    ${planetEls}
+    <circle id="solarMoon" r="1.5" fill="#e8eef5" opacity=".95"/>
+    <text x="14" y="16" font-size="8" fill="#91a2b4">太阳系 · 七政（日月五星）与地球（真实历表推演）</text>`;
 
   st.el = {
     universeReadout: document.getElementById('scaleUniverseReadout'),
@@ -96,10 +122,9 @@ function init() {
     galaxyArms: document.getElementById('galaxyArms'),
     galaxySun: document.getElementById('galaxySun'),
     galaxySunLabel: document.getElementById('galaxySunLabel'),
-    solarOrbit: document.getElementById('solarOrbit'),
-    solarEarth: document.getElementById('solarEarth'),
+    planets: [...svgS.querySelectorAll('.s-planet')],
     solarMoon: document.getElementById('solarMoon'),
-    solarEarthLabel: document.getElementById('solarEarthLabel')
+    solarMoonOrbit: document.getElementById('solarMoonOrbit')
   };
 
   const layer = document.getElementById('layerCosmic');
@@ -117,11 +142,11 @@ function updateText(simDate, g) {
     st.el.galaxyReadout.textContent = `推演 +${(sec * SCALE_SPEEDS.galaxyMyrPerSec).toFixed(0)} 百万年 · 太阳距银心约 ${GALACTIC_MODEL.centerDistanceKpc.toFixed(1)} kpc（约 2.6 万光年）· 速度约 ${GALACTIC_MODEL.circularSpeedKms} km/s · 周期约 ${(GALACTIC_MODEL.orbitalPeriodMyr / 100).toFixed(1)} 亿年（模型参数）`;
   }
   if (st.el.solarReadout && g) {
-    const pa = g.moon.phaseAngle;
+    const pa = g.phaseAngle;
     const name = pa < 15 || pa > 345 ? '朔（新月）'
       : (Math.abs(pa - 180) < 15 ? '望（满月）' : (pa < 180 ? '盈' : '亏'));
     const ds = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(simDate);
-    st.el.solarReadout.textContent = `推演时刻 ${ds} · 日地距离 ${g.earth.rAU.toFixed(3)} AU（约 ${Math.round(g.earth.distKm).toLocaleString('zh-CN')} km）· 月相 ${name} ${(g.moon.illum * 100).toFixed(0)}%`;
+    st.el.solarReadout.textContent = `推演时刻 ${ds} · 日地距离 ${g.rAU.toFixed(3)} AU（约 ${Math.round(g.distKm).toLocaleString('zh-CN')} km）· 月相 ${name} ${(g.illum * 100).toFixed(0)}% · 七政按真实黄经`;
   }
   if (st.el.clock) {
     st.el.clock.textContent = st.paused
@@ -176,30 +201,51 @@ function draw(now) {
     st.el.galaxySunLabel.setAttribute('y', Math.max(24, sunY - 9).toFixed(1));
   }
 
-  // ③ 太阳系级别：推演时刻 = 起点 + 已推演墙钟 × 10 天/秒，用真实历表计算
+  // ③ 太阳系级别：推演时刻 = 起点 + 已推演墙钟 × 10 天/秒；七政与地球位置取真实黄经
   const simMs = anchorMs + st.elapsedMs * (SCALE_SPEEDS.solarDaysPerSec * DAY_MS / 1000);
   const simDate = new Date(simMs);
-  const g = earthMoonSunGeometry(simDate, { cx: 180, cy: 64, orbitRadiusPx: 108, moonRadiusPx: 22 });
-  if (g && st.el.solarEarth) {
-    const year = simDate.getUTCFullYear();
-    if (st.orbitYear !== year && st.el.solarOrbit) {
-      const orb = orbitPath(year, { cx: 180, cy: 64, orbitRadiusPx: 108, samples: 120 });
-      st.el.solarOrbit.setAttribute('d', orb ? orb.path : '');
-      st.orbitYear = year;
-    }
-    const ex = g.earth.x;
-    const ey = 64 + (g.earth.y - 64) * SQUASH;
-    const mx = g.moon.x;
-    const my = 64 + (g.moon.y - 64) * SQUASH;
-    st.el.solarEarth.setAttribute('cx', ex.toFixed(1));
-    st.el.solarEarth.setAttribute('cy', ey.toFixed(1));
-    if (st.el.solarMoon) {
-      st.el.solarMoon.setAttribute('cx', mx.toFixed(1));
-      st.el.solarMoon.setAttribute('cy', my.toFixed(1));
-    }
-    if (st.el.solarEarthLabel) {
-      st.el.solarEarthLabel.setAttribute('x', clamp(ex, 28, 332).toFixed(1));
-      st.el.solarEarthLabel.setAttribute('y', Math.max(24, ey - 8).toFixed(1));
+  const A = astro();
+  let g = null;
+  if (A && A.HelioVector && A.Body && A.Rotation_EQJ_ECL) {
+    try {
+      const rotEcl = A.Rotation_EQJ_ECL();
+      const lonOf = body => {
+        const v = A.RotateVector(rotEcl, A.HelioVector(A.Body[body], simDate));
+        return norm360(Math.atan2(v.y, v.x) / RAD);
+      };
+      const earthVec = A.HelioVector(A.Body.Earth, simDate);
+      const rAU = Math.sqrt(earthVec.x * earthVec.x + earthVec.y * earthVec.y + earthVec.z * earthVec.z);
+      const earthPos = { x: 180, y: 64 };
+      for (let i = 0; i < SOLAR_PLANETS.length; i++) {
+        const p = SOLAR_PLANETS[i];
+        const lon = lonOf(p.key);
+        const a = lon * RAD;
+        const x = 180 + Math.cos(a) * p.rpx;
+        const y = 64 - Math.sin(a) * p.rpx * SQUASH;
+        if (p.key === 'Earth') { earthPos.x = x; earthPos.y = y; }
+        const el = st.el.planets[i];
+        if (el) el.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
+      }
+      const moonLon = A.EclipticGeoMoon(simDate).lon;
+      const phaseAngle = A.MoonPhase(simDate);
+      const mRad = moonLon * RAD;
+      const mx = earthPos.x + Math.cos(mRad) * 14;
+      const my = earthPos.y - Math.sin(mRad) * 14 * SQUASH;
+      if (st.el.solarMoon) {
+        st.el.solarMoon.setAttribute('cx', mx.toFixed(1));
+        st.el.solarMoon.setAttribute('cy', my.toFixed(1));
+      }
+      if (st.el.solarMoonOrbit) {
+        st.el.solarMoonOrbit.setAttribute('transform', `translate(${earthPos.x.toFixed(1)} ${earthPos.y.toFixed(1)})`);
+      }
+      g = {
+        rAU,
+        distKm: rAU * 149597870.7,
+        phaseAngle,
+        illum: (1 - Math.cos(phaseAngle * RAD)) / 2
+      };
+    } catch (err) {
+      g = null;
     }
   }
 

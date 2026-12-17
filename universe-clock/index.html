@@ -8,7 +8,7 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308111d'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23d9c9a3' stroke-width='1.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23d9c9a3'/%3E%3C/svg%3E">
-<title>宇宙万象时钟 · V2.0.1 星空主场景与三尺度运转</title>
+<title>宇宙万象时钟 · V2.0.2 星空主场景与七政三尺度运转</title>
 <link rel="stylesheet" href="./styles.css">
 <style>
 /* V0.7 新增：引擎画布与状态覆盖层（沿用 V0.5 配色变量） */
@@ -79,7 +79,7 @@
 .cosmic-badge{display:inline-block;border:1px solid #3a5365;border-radius:99px;padding:2px 7px;font-size:10px;color:#b6c8d5;margin-left:6px}
 .cosmic-badge.model{border-color:#715c3e;color:#d9bd86}
 .cosmic-badge.schematic{border-color:#3f5c6d;color:#8fcbd2}
-/* V2.0.1 左右分栏 + 联动注解层 */
+/* V2.0.2 左右分栏 + 联动注解层 */
 .scene-layout{grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start}
 .scene-layout .sky-frame{height:clamp(460px,58vh,640px)}
 .annotation-rail{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -113,6 +113,11 @@
 .scale-svg{display:block;width:100%;height:auto;background:#050d16;border-radius:8px}
 .scale-readout{margin-top:6px;font-size:10px;line-height:1.65;color:#aebfcd}
 .scale-clock{margin-top:2px;font-size:10px;line-height:1.6;color:var(--muted)}
+.scene-time{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:#0b1a29}
+.scene-time-head{display:flex;justify-content:space-between;gap:8px;font-size:10px;color:var(--muted)}
+.scene-time-head b{color:var(--gold2);font-weight:500;font-variant-numeric:tabular-nums}
+.scene-time input[type=range]{width:100%;accent-color:var(--gold);margin:7px 0 2px;cursor:pointer}
+.scene-time-scale{display:flex;justify-content:space-between;font-size:9px;color:var(--muted)}
 @media(max-width:980px){.scene-layout{grid-template-columns:1fr}}
 .curve-note{font-size:11px;color:var(--muted);line-height:1.7;margin-top:6px}
 .kv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -320,6 +325,12 @@
     <p>同一时刻与地点驱动左侧星空与以下各层；它们是同一个天地场景的三层注解，不是三个标签页。</p>
   </div>
 
+  <div class="scene-time" id="sceneTime">
+    <div class="scene-time-head"><span>时间滑块 · 联动星空与注解</span><b id="sceneTimeLabel">—</b></div>
+    <input type="range" id="sceneTimeRange" min="-182621" max="182621" step="1" value="0" aria-label="时间滑块：约正负 500 年，拖动同步主星空与所有注解">
+    <div class="scene-time-scale"><span>−500 年</span><span>此刻</span><span>+500 年</span></div>
+  </div>
+
   <details class="layer-card" id="layerEarthMoon" open>
     <summary><span class="layer-badge">层一 · 真实历表</span>日地月关系</summary>
     <div class="layer-body">
@@ -467,13 +478,13 @@
           <div class="scale-readout" id="scaleGalaxyReadout">推演准备中…</div>
         </section>
         <section class="scale-card" id="scaleSolar">
-          <div class="scale-head"><span class="scale-title">③ 太阳系级别</span><span class="scale-sub">地球绕日 + 月球绕地 · 真实历表推演</span></div>
-          <div class="scale-stage"><svg class="scale-svg" id="scaleSolarSvg" viewBox="0 0 360 128" role="img" aria-label="太阳系级别：地球绕日与月球绕地运转"></svg></div>
+          <div class="scale-head"><span class="scale-title">③ 太阳系级别</span><span class="scale-sub">七政（日月五星）+ 地球 · 真实历表推演</span></div>
+          <div class="scale-stage"><svg class="scale-svg" id="scaleSolarSvg" viewBox="0 0 360 128" role="img" aria-label="太阳系级别：七政（日月五星）与地球运转"></svg></div>
           <div class="scale-readout" id="scaleSolarReadout">推演准备中…</div>
         </section>
         <div class="scale-clock" id="scaleClock">推演进行中 · 跟随全局时间</div>
       </div>
-      <div class="curve-note" id="cosmicNote">三尺度运转由全局时间（现实时刻或探索时刻）起步推演：太阳系级别用 Astronomy Engine 真实历表按推演时刻计算；银河系级别为常用银河参数模型（距银心约 8 kpc、绕银心周期约 230 Myr）；宇宙级别为哈勃膨胀示意。为便于观察，画面按各自示意加速运行并明确标注；尺寸非等比，非实时测量。</div>
+      <div class="curve-note" id="cosmicNote">三尺度运转由全局时间（现实时刻或探索时刻）起步推演：太阳系级别用 Astronomy Engine 真实历表按推演时刻计算（七政：日、月与水金火木土，另标地球；轨道半径为示意压缩）；银河系级别为常用银河参数模型（距银心约 8 kpc、绕银心周期约 230 Myr）；宇宙级别为哈勃膨胀示意。为便于观察，画面按各自示意加速运行并明确标注；尺寸非等比，非实时测量。</div>
     </div>
   </details>
 
@@ -520,7 +531,7 @@
     </div>
   </details>
 </aside></div>
-<div class="footer">宇宙万象时钟 · V2.0.1 · 星空主视觉 + 三尺度运转注解 · 日地月↔节气四时↔宇宙尺度同步</div>
+<div class="footer">宇宙万象时钟 · V2.0.2 · 七政三尺度运转 · 宽域时间滑块 · 日地月↔节气四时↔星空同步</div>
 </div>
 <div class="toast" id="toast"></div>
 <div class="stale-notice" id="staleNotice" style="display:none">
@@ -534,7 +545,7 @@
 <!-- 版本错配自检：脚本带 ?v= 版本参数绕过缓存；若 2.5s 后新脚本未报告加载，
      说明浏览器仍在使用旧缓存脚本（页面新、脚本旧的错配会导致交互全部失效），给出明确提示。 -->
 <script>
-  window.__UC_EXPECT_VERSION = '2.0.1';
+  window.__UC_EXPECT_VERSION = '2.0.2';
   setTimeout(function () {
     if (window.__UC_LOADED_VERSION !== window.__UC_EXPECT_VERSION) {
       var b = document.getElementById('staleNotice');
@@ -543,5 +554,5 @@
   }, 2500);
 </script>
 <script src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
-<script type="module" src="./src/main.js?v=2.0.1"></script>
+<script type="module" src="./src/main.js?v=2.0.2"></script>
 </body></html>
