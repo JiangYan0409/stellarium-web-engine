@@ -8,7 +8,7 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308111d'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23d9c9a3' stroke-width='1.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23d9c9a3'/%3E%3C/svg%3E">
-<title>宇宙万象时钟 · V1.1.0 宇宙坐标与点击选星</title>
+<title>宇宙万象时钟 · V2.0.0 星空主场景与天地注解</title>
 <link rel="stylesheet" href="./styles.css">
 <style>
 /* V0.7 新增：引擎画布与状态覆盖层（沿用 V0.5 配色变量） */
@@ -79,6 +79,32 @@
 .cosmic-badge{display:inline-block;border:1px solid #3a5365;border-radius:99px;padding:2px 7px;font-size:10px;color:#b6c8d5;margin-left:6px}
 .cosmic-badge.model{border-color:#715c3e;color:#d9bd86}
 .cosmic-badge.schematic{border-color:#3f5c6d;color:#8fcbd2}
+/* V2.0.0 左右分栏 + 联动注解层 */
+.scene-layout{grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start}
+.scene-layout .sky-frame{height:clamp(460px,58vh,640px)}
+.annotation-rail{display:flex;flex-direction:column;gap:12px;min-width:0}
+.rail-head{padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,#102235,#0a1723)}
+.rail-head h2{margin:4px 0 0;font-family:Georgia,"Songti SC",serif;font-weight:400;font-size:20px;color:var(--gold2)}
+.rail-head p{margin:6px 0 0;font-size:11px;line-height:1.7;color:var(--muted)}
+.layer-card{border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,#0e1d2c,#091521);overflow:hidden}
+.layer-card>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:13px 15px;font-size:14px;color:var(--gold2);user-select:none}
+.layer-card>summary::-webkit-details-marker{display:none}
+.layer-card>summary::after{content:"展开";margin-left:auto;font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:2px 8px}
+.layer-card[open]>summary::after{content:"收起"}
+.layer-badge{font-size:9px;letter-spacing:.06em;color:var(--gold);border:1px solid #715c3e;border-radius:99px;padding:2px 7px;white-space:nowrap}
+.layer-card>summary .status{margin-left:0;font-size:10px;padding:3px 7px}
+.layer-body{padding:0 15px 15px}
+.relation-explain{margin-top:10px;padding:9px 11px;border:1px solid #2c4459;border-radius:10px;background:#0a1824;font-size:11px;line-height:1.75;color:#cbdce8}
+.layer-card .orbit-wrap{margin-top:6px}
+.layer-card .orbit-svg{width:200px;height:200px;flex:0 0 200px}
+.layer-card .orbit-legend{min-width:150px;font-size:10px}
+.layer-card .yy-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+.layer-card .yy-tools .yy-tool-hint{margin-left:0}
+.calib-grid{margin-top:6px}
+.calib-grid .side-row:first-of-type{border-top:0}
+.yinyang-mini{margin-top:10px;padding-top:8px;border-top:1px solid #203346}
+.util-card>summary{font-size:13px}
+@media(max-width:980px){.scene-layout{grid-template-columns:1fr}}
 .curve-note{font-size:11px;color:var(--muted);line-height:1.7;margin-top:6px}
 .kv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .kv{background:#0c1926;border:1px solid var(--line);border-radius:10px;padding:9px 11px}
@@ -122,7 +148,7 @@
   </div>
 </header>
 
-<div class="layout"><main class="main">
+<div class="layout scene-layout"><main class="main">
 
 <section class="panel">
   <div class="panel-head"><div>
@@ -153,147 +179,6 @@
     <div class="kv"><span>日出 / 日落</span><strong id="sunRiseSet" class="moon-rise">—</strong></div>
     <div class="kv"><span>月出 / 月落</span><strong id="moonRiseSet" class="moon-rise">—</strong></div>
   </div>
-</section>
-
-<!-- 阶段D：四时与东方时空系统 -->
-<section class="panel">
-  <div class="panel-head"><div>
-    <h3>四时 · 东方时空</h3>
-    <div class="sub">以四立为季首，由太阳视黄经交接时刻确定；这是天文时令，不等同于各地实际气候入季。</div>
-  </div><span class="status" id="seasonStatus">计算中</span></div>
-
-  <div class="season-banner">
-    <div class="season-glyph" id="seasonGlyph">—</div>
-    <div class="season-info">
-      <div class="season-name"><span id="seasonName">—</span> 之时 · <span id="seasonSince">—</span>起</div>
-      <div class="season-meta" id="seasonMeta">当前季节进度计算中</div>
-      <div class="season-progress"><i id="seasonProgressBar"></i></div>
-    </div>
-  </div>
-
-  <div class="orbit-wrap">
-    <svg class="orbit-svg" viewBox="-12 -6 264 258" aria-label="真实日地月位置示意图（黄道面俯视）">
-      <defs>
-        <radialGradient id="sunGlow"><stop offset="0%" stop-color="#fff3cf"/><stop offset="60%" stop-color="#e4ca98"/><stop offset="100%" stop-color="#b8913f"/></radialGradient>
-      </defs>
-      <!-- 真实轨道：逐日采样太阳地心向量取反得到的椭圆，太阳位于焦点 -->
-      <path id="orbitPath" d="" fill="none" stroke="#33506a" stroke-width="1"/>
-      <g id="orbitApsides"></g>
-      <g id="orbitTerms"></g>
-      <!-- 月球轨道（显示半径已放大，便于观察） -->
-      <circle id="moonOrbit" cx="120" cy="120" r="26" fill="none" stroke="#6d8598" stroke-width="0.6" stroke-dasharray="2 3" opacity="0.5"/>
-      <!-- 太阳（位于轨道焦点） -->
-      <circle cx="120" cy="120" r="12" fill="url(#sunGlow)" opacity="0.25"/>
-      <circle cx="120" cy="120" r="7.5" fill="url(#sunGlow)"/>
-      <text x="120" y="123" text-anchor="middle" font-size="8" fill="#2a2110">日</text>
-      <!-- 地球：真实位置 + 昼夜半球 + 固定指向的地轴 -->
-      <g id="earthGroup">
-        <circle id="earthDark" r="7" fill="#1b3346" stroke="#8fcbd2" stroke-width="0.8"/>
-        <path id="earthLit" d="" fill="#8fcbd2" fill-opacity="0.85"/>
-        <g id="earthAxis">
-          <line x1="0" y1="9" x2="0" y2="-9" stroke="#dfe8f0" stroke-width="1.2"/>
-          <path d="M0 -10 l-2.2 3.4 l4.4 0 Z" fill="#dfe8f0"/>
-          <text x="0" y="-12" text-anchor="middle" font-size="7" fill="#c8d6e4">N</text>
-        </g>
-      </g>
-      <!-- 月球：真实地心黄经方向，昼夜半球按受照方向 -->
-      <g id="moonGroup">
-        <circle id="moonDark" r="3.6" fill="#202d39" stroke="#cfd8e2" stroke-width="0.6"/>
-        <path id="moonLit" d="" fill="#e8eef5" fill-opacity="0.9"/>
-      </g>
-    </svg>
-    <div class="orbit-legend">
-      <div>太阳直射纬度：<b id="subsolarLat">—</b></div>
-      <div>太阳直射经度：<b id="subsolarLon">—</b></div>
-      <div>直射地物候带：<b id="subsolarZone">—</b></div>
-      <div class="sep"></div>
-      <div>地球日心黄经：<b id="earthHelioLon">—</b></div>
-      <div>日地距离：<b id="earthDistance">—</b></div>
-      <div>轨道近日点：<b id="orbitPeri">—</b></div>
-      <div>轨道远日点：<b id="orbitAphe">—</b></div>
-      <div class="sep"></div>
-      <div>月球地心黄经：<b id="moonLon">—</b></div>
-      <div>月地距离：<b id="moonDistance">—</b></div>
-      <div>月相（照亮）：<b id="moonPhase">—</b></div>
-    </div>
-  </div>
-  <div class="orbit-slider">
-    <div class="os-head"><span>一年行程 · 拖动观察地球公转</span><b id="orbitDateLabel">—</b></div>
-    <input type="range" id="orbitYearRange" min="0" max="364" step="1" value="0" aria-label="一年内的日期滑块">
-    <div class="os-marks"><span>1月</span><span>春分</span><span>夏至</span><span>秋分</span><span>冬至</span><span>12月</span></div>
-    <div class="os-hint">拖动滑块，地球沿真实轨道公转、月球随之运行；下方阴阳消长曲线的今日标记同步移动。也可直接点击/拖动下方曲线定位日期。</div>
-  </div>
-  <div class="curve-note">从黄道北极俯视的日心视角：地球位置、日地距离、月球地心黄经、月球距离与月相、轨道椭圆与二分二至/近日远日点，均由 Astronomy Engine 真实历表计算。地球与月球的<strong>昼夜半球</strong>按阳光照射方向绘制，<strong>地轴指向</strong>在公转中保持不变（N 为北，四季成因）。为便于观察，天体圆点大小与月球轨道半径做了放大，非真实比例；二分二至标记按真实交接时刻定位（冬至在上、夏至在下）。</div>
-</section>
-
-<!-- V1.1.0：宇宙坐标 —— 三层精度，分别标注 -->
-<section class="panel" id="cosmicPanel">
-  <div class="panel-head"><div>
-    <h3>宇宙坐标 · 此刻地球在哪里</h3>
-    <div class="sub">从太阳系真实历表，逐级放大到银河系模型与大尺度示意。层级越高，精度越低；每一层都单独标注数据来源。</div>
-  </div><span class="status" id="cosmicStatus">计算中</span></div>
-
-  <div class="cosmic-tabs" id="cosmicTabs">
-    <button class="small" type="button" data-cosmic="solar" aria-pressed="true">太阳系 · 实时</button>
-    <button class="small" type="button" data-cosmic="galactic" aria-pressed="false">银河系 · 近似</button>
-    <button class="small" type="button" data-cosmic="universe" aria-pressed="false">宇宙尺度 · 示意</button>
-  </div>
-
-  <div class="cosmic-stage">
-    <svg class="cosmic-svg" id="cosmicSvg" viewBox="0 0 360 240" role="img" aria-label="此刻地球在宇宙中的位置分层示意图"></svg>
-  </div>
-
-  <div class="cosmic-readout" id="cosmicReadout"></div>
-  <div class="curve-note" id="cosmicNote">太阳系层使用 Astronomy Engine 日心向量；银河系层使用 IAU 银道坐标和常用银河参数；宇宙尺度层仅表达数量级关系，尺寸均非等比。</div>
-</section>
-
-<!-- 阶段D：阴阳消长长期曲线 -->
-<section class="panel">
-  <div class="panel-head"><div>
-    <h3>阴阳消长 · 一年之度</h3>
-    <div class="sub">昼为阳、夜为阴，此消彼长、周而复始。纵轴为当地真实日照长度（自适应量程），阴阳是理解明暗寒暑的认知框架，不是物理测量值。</div>
-  </div><span class="status" id="yyStatus">计算中</span></div>
-
-  <div class="yy-kpis">
-    <div class="yy-kpi"><span>今日昼长</span><strong id="yyTodayDay">—</strong><small>阳 · 明</small></div>
-    <div class="yy-kpi"><span>今日夜长</span><strong id="yyTodayNight">—</strong><small>阴 · 暗</small></div>
-    <div class="yy-kpi"><span>全年最长昼</span><strong id="yyYearMax">—</strong><small id="yyYearMaxWhen">夏至前后</small></div>
-    <div class="yy-kpi"><span>全年最短昼</span><strong id="yyYearMin">—</strong><small id="yyYearMinWhen">冬至前后</small></div>
-  </div>
-
-  <div class="yy-plot" id="yyPlot">
-    <svg class="yy-curve" id="yyCurve" viewBox="0 0 360 196" preserveAspectRatio="none" aria-label="一年日照长度与阴阳消长曲线">
-      <defs>
-        <clipPath id="yyClipYang"><rect x="34" y="10" width="316" height="78"/></clipPath>
-        <clipPath id="yyClipYin"><rect x="34" y="88" width="316" height="90"/></clipPath>
-      </defs>
-      <path id="yyAreaYang" fill="#d9bd86" fill-opacity="0.16" clip-path="url(#yyClipYang)"/>
-      <path id="yyAreaYin" fill="#8fcbd2" fill-opacity="0.13" clip-path="url(#yyClipYin)"/>
-      <line id="yyBalance" x1="34" y1="88" x2="350" y2="88" stroke="#6d8598" stroke-width="1" stroke-dasharray="4 4"/>
-      <text id="yyBalanceLabel" x="346" y="84" font-size="8" fill="#8fa3b5" text-anchor="end">昼夜平分 12h</text>
-      <path id="yyPath" d="" fill="none" stroke="#e4c68f" stroke-width="2"/>
-      <g id="yyTermMarks"></g>
-      <line id="yyNow" x1="180" y1="10" x2="180" y2="178" stroke="#f1dfb9" stroke-width="1" stroke-dasharray="2 3" opacity="0.8"/>
-      <circle id="yyNowDot" cx="180" cy="88" r="4" fill="#f1dfb9" stroke="#0d1a28" stroke-width="1.5"/>
-      <g id="yyAxis"></g>
-    </svg>
-    <div class="yy-callout" id="yyCallout"><span id="yyCalloutText">—</span></div>
-  </div>
-
-  <div class="yy-legend">
-    <span><i class="yy-swatch yang"></i>阳盛 · 昼长于夜</span>
-    <span><i class="yy-swatch yin"></i>阴盛 · 夜长于昼</span>
-    <span><i class="yy-swatch now"></i>今日</span>
-  </div>
-  <div class="yy-tools">
-    <span class="tag">横向聚焦</span>
-    <button class="small" id="yyZoomOut" type="button" aria-label="缩小时间范围">− 缩小</button>
-    <span class="tag yy-zoom-label" id="yyZoomLabel">全年</span>
-    <button class="small" id="yyZoomIn" type="button" aria-label="放大时间范围">＋ 放大</button>
-    <button class="small" id="yyZoomReset" type="button">显示全年</button>
-    <span class="yy-tool-hint">在曲线上滚轮可横向缩放；点击/拖动仍可定位日期。</span>
-  </div>
-  <div class="curve-note" id="yyNote">曲线为当地一年日照长度（真实天文计算）；阴阳是认知框架，不是物理测量。</div>
 </section>
 
 <section class="panel">
@@ -419,10 +304,161 @@
   <div class="notice">依据 Bortle Dark-Sky Scale 的人眼极限星等对应表模拟天空辉光与可见星数，是<strong>视觉模拟</strong>而非实测光污染数据。星表最深 7.0 等，暗夜等级下不会凭空多出更暗的星。</div>
 </section>
 
-</main><aside class="side">
+</main><aside class="side annotation-rail" aria-label="此刻天地注解">
+  <div class="rail-head">
+    <div class="eyebrow">ANNOTATED HERE &amp; NOW</div>
+    <h2>此刻注解</h2>
+    <p>同一时刻与地点驱动左侧星空与以下各层；它们是同一个天地场景的三层注解，不是三个标签页。</p>
+  </div>
 
-<section class="panel"><h3>观测地点</h3>
-  <div class="sub">启动时尝试真实定位；失败时请手动选择或输入坐标。</div>
+  <details class="layer-card" id="layerEarthMoon" open>
+    <summary><span class="layer-badge">层一 · 真实历表</span>日地月关系</summary>
+    <div class="layer-body">
+      <div class="relation-explain" id="relationExplain">关系解释计算中</div>
+<div class="orbit-wrap">
+    <svg class="orbit-svg" viewBox="-12 -6 264 258" aria-label="真实日地月位置示意图（黄道面俯视）">
+      <defs>
+        <radialGradient id="sunGlow"><stop offset="0%" stop-color="#fff3cf"/><stop offset="60%" stop-color="#e4ca98"/><stop offset="100%" stop-color="#b8913f"/></radialGradient>
+      </defs>
+      <!-- 真实轨道：逐日采样太阳地心向量取反得到的椭圆，太阳位于焦点 -->
+      <path id="orbitPath" d="" fill="none" stroke="#33506a" stroke-width="1"/>
+      <g id="orbitApsides"></g>
+      <g id="orbitTerms"></g>
+      <!-- 月球轨道（显示半径已放大，便于观察） -->
+      <circle id="moonOrbit" cx="120" cy="120" r="26" fill="none" stroke="#6d8598" stroke-width="0.6" stroke-dasharray="2 3" opacity="0.5"/>
+      <!-- 太阳（位于轨道焦点） -->
+      <circle cx="120" cy="120" r="12" fill="url(#sunGlow)" opacity="0.25"/>
+      <circle cx="120" cy="120" r="7.5" fill="url(#sunGlow)"/>
+      <text x="120" y="123" text-anchor="middle" font-size="8" fill="#2a2110">日</text>
+      <!-- 地球：真实位置 + 昼夜半球 + 固定指向的地轴 -->
+      <g id="earthGroup">
+        <circle id="earthDark" r="7" fill="#1b3346" stroke="#8fcbd2" stroke-width="0.8"/>
+        <path id="earthLit" d="" fill="#8fcbd2" fill-opacity="0.85"/>
+        <g id="earthAxis">
+          <line x1="0" y1="9" x2="0" y2="-9" stroke="#dfe8f0" stroke-width="1.2"/>
+          <path d="M0 -10 l-2.2 3.4 l4.4 0 Z" fill="#dfe8f0"/>
+          <text x="0" y="-12" text-anchor="middle" font-size="7" fill="#c8d6e4">N</text>
+        </g>
+      </g>
+      <!-- 月球：真实地心黄经方向，昼夜半球按受照方向 -->
+      <g id="moonGroup">
+        <circle id="moonDark" r="3.6" fill="#202d39" stroke="#cfd8e2" stroke-width="0.6"/>
+        <path id="moonLit" d="" fill="#e8eef5" fill-opacity="0.9"/>
+      </g>
+    </svg>
+    <div class="orbit-legend">
+      <div>太阳直射纬度：<b id="subsolarLat">—</b></div>
+      <div>太阳直射经度：<b id="subsolarLon">—</b></div>
+      <div>直射地物候带：<b id="subsolarZone">—</b></div>
+      <div class="sep"></div>
+      <div>地球日心黄经：<b id="earthHelioLon">—</b></div>
+      <div>日地距离：<b id="earthDistance">—</b></div>
+      <div>轨道近日点：<b id="orbitPeri">—</b></div>
+      <div>轨道远日点：<b id="orbitAphe">—</b></div>
+      <div class="sep"></div>
+      <div>月球地心黄经：<b id="moonLon">—</b></div>
+      <div>月地距离：<b id="moonDistance">—</b></div>
+      <div>月相（照亮）：<b id="moonPhase">—</b></div>
+    </div>
+  </div>
+  <div class="orbit-slider">
+    <div class="os-head"><span>一年行程 · 拖动观察地球公转</span><b id="orbitDateLabel">—</b></div>
+    <input type="range" id="orbitYearRange" min="0" max="364" step="1" value="0" aria-label="一年内的日期滑块">
+    <div class="os-marks"><span>1月</span><span>春分</span><span>夏至</span><span>秋分</span><span>冬至</span><span>12月</span></div>
+    <div class="os-hint">拖动滑块，地球沿真实轨道公转、月球随之运行；下方阴阳消长曲线的今日标记同步移动。也可直接点击/拖动下方曲线定位日期。</div>
+  </div>
+  <div class="curve-note">从黄道北极俯视的日心视角：地球位置、日地距离、月球地心黄经、月球距离与月相、轨道椭圆与二分二至/近日远日点，均由 Astronomy Engine 真实历表计算。地球与月球的<strong>昼夜半球</strong>按阳光照射方向绘制，<strong>地轴指向</strong>在公转中保持不变（N 为北，四季成因）。为便于观察，天体圆点大小与月球轨道半径做了放大，非真实比例；二分二至标记按真实交接时刻定位（冬至在上、夏至在下）。</div>
+    </div>
+  </details>
+
+  <details class="layer-card" id="layerSeasons" open>
+    <summary><span class="layer-badge">层二 · 真实历表</span>节气四时<span class="status" id="seasonStatus">计算中</span><span class="status" id="yyStatus">计算中</span></summary>
+    <div class="layer-body">
+      <div class="sub">以四立为季首，由太阳视黄经交接时刻确定；天文时令不等同于各地实际气候入季。</div>
+<div class="season-banner">
+    <div class="season-glyph" id="seasonGlyph">—</div>
+    <div class="season-info">
+      <div class="season-name"><span id="seasonName">—</span> 之时 · <span id="seasonSince">—</span>起</div>
+      <div class="season-meta" id="seasonMeta">当前季节进度计算中</div>
+      <div class="season-progress"><i id="seasonProgressBar"></i></div>
+    </div>
+  </div>
+      <div class="calib-grid">
+<div class="sub">二十四节气按太阳视黄经交接时刻计算，不使用固定公历日期。</div>
+  <div class="side-stat" id="dateLabel">—</div>
+  <div class="side-row"><span>当前节气</span><span id="termLabel">—</span></div>
+  <div class="side-row"><span>下一节气</span><span id="nextTermLabel">—</span></div>
+  <div class="side-row"><span>交接时刻</span><span id="termTimeLabel">—</span></div>
+  <div class="side-row"><span>太阳视黄经</span><span id="longitudeLabel">—</span></div>
+  <div class="side-row"><span>所属四时</span><span id="sideSeason">—</span></div>
+  <div class="side-row"><span>当地时间</span><span id="clockLabel">—</span></div>
+  <div class="side-row"><span>观察状态</span><span id="syncLabel">—</span></div>
+      </div>
+<div class="yy-kpis">
+    <div class="yy-kpi"><span>今日昼长</span><strong id="yyTodayDay">—</strong><small>阳 · 明</small></div>
+    <div class="yy-kpi"><span>今日夜长</span><strong id="yyTodayNight">—</strong><small>阴 · 暗</small></div>
+    <div class="yy-kpi"><span>全年最长昼</span><strong id="yyYearMax">—</strong><small id="yyYearMaxWhen">夏至前后</small></div>
+    <div class="yy-kpi"><span>全年最短昼</span><strong id="yyYearMin">—</strong><small id="yyYearMinWhen">冬至前后</small></div>
+  </div>
+
+  <div class="yy-plot" id="yyPlot">
+    <svg class="yy-curve" id="yyCurve" viewBox="0 0 360 196" preserveAspectRatio="none" aria-label="一年日照长度与阴阳消长曲线">
+      <defs>
+        <clipPath id="yyClipYang"><rect x="34" y="10" width="316" height="78"/></clipPath>
+        <clipPath id="yyClipYin"><rect x="34" y="88" width="316" height="90"/></clipPath>
+      </defs>
+      <path id="yyAreaYang" fill="#d9bd86" fill-opacity="0.16" clip-path="url(#yyClipYang)"/>
+      <path id="yyAreaYin" fill="#8fcbd2" fill-opacity="0.13" clip-path="url(#yyClipYin)"/>
+      <line id="yyBalance" x1="34" y1="88" x2="350" y2="88" stroke="#6d8598" stroke-width="1" stroke-dasharray="4 4"/>
+      <text id="yyBalanceLabel" x="346" y="84" font-size="8" fill="#8fa3b5" text-anchor="end">昼夜平分 12h</text>
+      <path id="yyPath" d="" fill="none" stroke="#e4c68f" stroke-width="2"/>
+      <g id="yyTermMarks"></g>
+      <line id="yyNow" x1="180" y1="10" x2="180" y2="178" stroke="#f1dfb9" stroke-width="1" stroke-dasharray="2 3" opacity="0.8"/>
+      <circle id="yyNowDot" cx="180" cy="88" r="4" fill="#f1dfb9" stroke="#0d1a28" stroke-width="1.5"/>
+      <g id="yyAxis"></g>
+    </svg>
+    <div class="yy-callout" id="yyCallout"><span id="yyCalloutText">—</span></div>
+  </div>
+
+  <div class="yy-legend">
+    <span><i class="yy-swatch yang"></i>阳盛 · 昼长于夜</span>
+    <span><i class="yy-swatch yin"></i>阴盛 · 夜长于昼</span>
+    <span><i class="yy-swatch now"></i>今日</span>
+  </div>
+  <div class="yy-tools">
+    <span class="tag">横向聚焦</span>
+    <button class="small" id="yyZoomOut" type="button" aria-label="缩小时间范围">− 缩小</button>
+    <span class="tag yy-zoom-label" id="yyZoomLabel">全年</span>
+    <button class="small" id="yyZoomIn" type="button" aria-label="放大时间范围">＋ 放大</button>
+    <button class="small" id="yyZoomReset" type="button">显示全年</button>
+    <span class="yy-tool-hint">在曲线上滚轮可横向缩放；点击/拖动仍可定位日期。</span>
+  </div>
+  <div class="curve-note" id="yyNote">曲线为当地一年日照长度（真实天文计算）；阴阳是认知框架，不是物理测量。</div>
+      <div class="yinyang-mini">
+<div class="side-stat" style="font-size:19px" id="yinYang">昼夜消长</div>
+  <p class="note" id="yinText">阴阳是理解明暗、寒暑、动静变化的东方认知框架，不是天文物理量。</p>
+  <div class="side-row"><span>太阳与地平线</span><span id="horizonState">—</span></div>
+  <div class="side-row"><span>今日昼长</span><span id="sideDayLength">—</span></div>
+      </div>
+    </div>
+  </details>
+
+  <details class="layer-card" id="layerCosmic">
+    <summary><span class="layer-badge">层三 · 背景示意</span>宇宙尺度<span class="status" id="cosmicStatus">静态示意</span></summary>
+    <div class="layer-body">
+<div class="cosmic-stage">
+    <svg class="cosmic-svg" id="cosmicSvg" viewBox="0 0 360 240" role="img" aria-label="此刻地球在宇宙中的位置分层示意图"></svg>
+  </div>
+
+  <div class="cosmic-readout" id="cosmicReadout"></div>
+  <div class="curve-note" id="cosmicNote">太阳系层使用 Astronomy Engine 日心向量；银河系层使用 IAU 银道坐标和常用银河参数；宇宙尺度层仅表达数量级关系，尺寸均非等比。</div>
+    </div>
+  </details>
+
+  <details class="layer-card" id="layerPlace" open>
+    <summary>观测地点 · 经纬与海拔</summary>
+    <div class="layer-body">
+<div class="sub">启动时尝试真实定位；失败时请手动选择或输入坐标。</div>
   <div class="field" style="margin-top:12px">快速切换地点
     <select id="placePreset">
       <option value="">— 请选择 —</option>
@@ -448,37 +484,21 @@
   <div class="side-row"><span>坐标</span><span id="coordinateLabel">—</span></div>
   <div class="side-row"><span>海拔</span><span id="elevationLabel">—</span></div>
   <div class="notice" style="margin-top:8px">地点仅保存在本机浏览器（localStorage），不会上传；刷新后自动恢复，可重新定位覆盖。</div>
-</section>
+    </div>
+  </details>
 
-<section class="panel"><h3>现实校准器</h3>
-  <div class="sub">二十四节气按太阳视黄经交接时刻计算，不使用固定公历日期。</div>
-  <div class="side-stat" id="dateLabel">—</div>
-  <div class="side-row"><span>当前节气</span><span id="termLabel">—</span></div>
-  <div class="side-row"><span>下一节气</span><span id="nextTermLabel">—</span></div>
-  <div class="side-row"><span>交接时刻</span><span id="termTimeLabel">—</span></div>
-  <div class="side-row"><span>太阳视黄经</span><span id="longitudeLabel">—</span></div>
-  <div class="side-row"><span>所属四时</span><span id="sideSeason">—</span></div>
-  <div class="side-row"><span>当地时间</span><span id="clockLabel">—</span></div>
-  <div class="side-row"><span>观察状态</span><span id="syncLabel">—</span></div>
-</section>
-
-<section class="panel"><h3>变化之理 · 阴阳</h3>
-  <div class="side-stat" style="font-size:19px" id="yinYang">昼夜消长</div>
-  <p class="note" id="yinText">阴阳是理解明暗、寒暑、动静变化的东方认知框架，不是天文物理量。</p>
-  <div class="side-row"><span>太阳与地平线</span><span id="horizonState">—</span></div>
-  <div class="side-row"><span>今日昼长</span><span id="sideDayLength">—</span></div>
-</section>
-
-<section class="panel"><h3>数据与边界</h3>
-  <p class="note">太阳、月亮位置与月相、日月出没、日照年变化来自 Astronomy Engine；节气与四时交接时刻由太阳视黄经求根得到；直射点与地球公转位置由赤经/赤纬/恒星时推算；星空由本地 Stellarium Web Engine 渲染。天气来自 Open-Meteo 气象模型，不是实时卫星云图。理论位于地平线上方不等于肉眼可见。</p>
+  <details class="layer-card util-card" id="layerFacts">
+    <summary>数据与边界</summary>
+    <div class="layer-body">
+<p class="note">太阳、月亮位置与月相、日月出没、日照年变化来自 Astronomy Engine；节气与四时交接时刻由太阳视黄经求根得到；直射点与地球公转位置由赤经/赤纬/恒星时推算；星空由本地 Stellarium Web Engine 渲染。天气来自 Open-Meteo 气象模型，不是实时卫星云图。理论位于地平线上方不等于肉眼可见。</p>
   <div class="side-row"><span>星空渲染</span><span id="engineSource">未载入</span></div>
   <div class="side-row"><span>星历来源</span><span>Astronomy Engine 2.1.19</span></div>
   <div class="side-row"><span>天气数据</span><span>Open-Meteo 模型</span></div>
   <div class="side-row"><span>定位权限</span><span id="permissionLabel">等待请求</span></div>
-</section>
-
+    </div>
+  </details>
 </aside></div>
-<div class="footer">宇宙万象时钟 · V1.1.0 · 阶段 A–E 完成 · 宇宙坐标三层精度 · 日地月↔阴阳双向联动</div>
+<div class="footer">宇宙万象时钟 · V2.0.0 · 星空主视觉 + 三层联动注解 · 日地月↔节气四时↔星空同步</div>
 </div>
 <div class="toast" id="toast"></div>
 <div class="stale-notice" id="staleNotice" style="display:none">
@@ -492,7 +512,7 @@
 <!-- 版本错配自检：脚本带 ?v= 版本参数绕过缓存；若 2.5s 后新脚本未报告加载，
      说明浏览器仍在使用旧缓存脚本（页面新、脚本旧的错配会导致交互全部失效），给出明确提示。 -->
 <script>
-  window.__UC_EXPECT_VERSION = '1.1.0';
+  window.__UC_EXPECT_VERSION = '2.0.0';
   setTimeout(function () {
     if (window.__UC_LOADED_VERSION !== window.__UC_EXPECT_VERSION) {
       var b = document.getElementById('staleNotice');
@@ -501,5 +521,5 @@
   }, 2500);
 </script>
 <script src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
-<script type="module" src="./src/main.js?v=1.1.0"></script>
+<script type="module" src="./src/main.js?v=2.0.0"></script>
 </body></html>
