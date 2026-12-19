@@ -1,45 +1,653 @@
-// V2.0.2 宇宙尺度层：三尺度运转
-// ① 宇宙级别：哈勃膨胀示意（星系彼此远离），随时间推演循环外流；
-// ② 银河系级别：太阳绕银心，采用常用模型参数（8 kpc / 220 km·s⁻¹ / 230 Myr）；
-// ③ 太阳系级别：按“推演时刻”调用 Astronomy Engine 真实历表（日地月几何）。
-// 三景都以全局时间（现实时刻或探索时刻）为推演起点，并随现实时钟持续推演；
-// 为了在屏幕上看清运转，各尺度按界面标注的“示意加速”运行，暂停全局时间时动画同步暂停。
-// 只有太阳系级别为真实历表位置；银河系与宇宙级别为模型示意，不冒充实测。
+// V2.0.3 宇宙尺度层：三尺度真实视角（WebGL / Three.js）
+// ① 宇宙级别：三维星系深场与宇宙膨胀（示意）
+// ② 银河系级别：三维旋臂星系（粒子/星云/核球辉光）+ 太阳绕银心（模型推演）
+// ③ 太阳系级别：三维七政（日、月、水金火木土）+ 地球，位置取自真实历表并受太阳光照
+// 三景仍以全局时间（现实时刻或探索时刻）为推演起点，随现实时钟持续运转；
+// 界面明示各尺度示意加速；暂停全局时间则推演冻结。银河/宇宙为模型示意，不冒充实测。
 
-import { GALACTIC_MODEL } from './cosmic-location.js?v=2.0.2';
+import { GALACTIC_MODEL } from './cosmic-location.js?v=2.0.3';
 
 const TAU = Math.PI * 2;
 const RAD = Math.PI / 180;
 const DAY_MS = 86400000;
 const YEAR_MS = 365.2422 * DAY_MS;
-const SQUASH = 0.40;          // 黄道/银道俯视的示意倾角投影
-const UNIVERSE_DOTS = 28;
-const GALAXY_ARMS = 2;
-const ARM_SAMPLES = 22;
-
-// 七政：日、月 + 五星；本图另加地球作为家园标记。
-// 行星位置来自真实历表；轨道显示半径按 r = 60·a^0.4 压缩，否则木星/土星画不进一屏。
-const SOLAR_R0 = 60;
-const SOLAR_EXP = 0.40;
-const SOLAR_PLANETS = [
-  { name: '水星', key: 'Mercury', a: 0.387, r: 2.0, fill: '#c4d2df' },
-  { name: '金星', key: 'Venus', a: 0.723, r: 2.3, fill: '#e8d3a0' },
-  { name: '地球', key: 'Earth', a: 1.0, r: 3.6, fill: '#8fcbd2' },
-  { name: '火星', key: 'Mars', a: 1.524, r: 2.1, fill: '#d9906e' },
-  { name: '木星', key: 'Jupiter', a: 5.203, r: 2.8, fill: '#d8b47a' },
-  { name: '土星', key: 'Saturn', a: 9.537, r: 2.5, fill: '#cbb98a' }
-];
-SOLAR_PLANETS.forEach(p => { p.rpx = SOLAR_R0 * Math.pow(p.a, SOLAR_EXP); });
-
-const astro = () => (typeof window !== 'undefined' ? window.Astronomy : globalThis.Astronomy);
-const norm360 = x => ((x % 360) + 360) % 360;
+const AU_KM = 149597870.7;
 
 export const SCALE_SPEEDS = Object.freeze({
-  solarDaysPerSec: 10,        // 太阳系：1 秒 ≈ 10 天（真实历表按此推演时刻计算）
-  galaxyMyrPerSec: 5,         // 银河系：1 秒 ≈ 500 万年（模型轨道相位）
-  universeGyrPerSec: 0.6      // 宇宙级：1 秒 ≈ 6 亿年（膨胀示意）
+  solarDaysPerSec: 10,        // 太阳系：1 秒 ≈ 10 天
+  galaxyMyrPerSec: 5,         // 银河系：1 秒 ≈ 500 万年
+  universeGyrPerSec: 0.6      // 宇宙级：1 秒 ≈ 6 亿年
 });
 
+const astro = () => (typeof window !== 'undefined' ? window.Astronomy : globalThis.Astronomy);
+const frac = x => ((x % 1) + 1) % 1;
+const yearFrac = ms => frac(ms / YEAR_MS);
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+// 七政（日月五星）+ 地球：真实黄经位置；轨道半径按示意压缩，否则外行星画不进一屏。
+const SOLAR_BODIES = [
+  { key: 'Mercury', name: '水星', a: 0.387, r: 0.22, seed: 11 },
+  { key: 'Venus', name: '金星', a: 0.723, r: 0.38, seed: 23 },
+  { key: 'Earth', name: '地球', a: 1.0, r: 0.42, seed: 37 },
+  { key: 'Mars', name: '火星', a: 1.524, r: 0.30, seed: 53 },
+  { key: 'Jupiter', name: '木星', a: 5.203, r: 1.15, seed: 71 },
+  { key: 'Saturn', name: '土星', a: 9.537, r: 0.95, seed: 89 }
+];
+SOLAR_BODIES.forEach(p => { p.orbit = 11 * Math.pow(p.a, 0.45); });
+
+// ---------- 小工具 ----------
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function gauss(rnd) {
+  const u = Math.max(1e-9, rnd());
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(TAU * rnd());
+}
+function makeCanvas(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  return c;
+}
+function texFromCanvas(c) {
+  const t = new THREE.CanvasTexture(c);
+  if (THREE.sRGBEncoding) t.encoding = THREE.sRGBEncoding;
+  t.needsUpdate = true;
+  return t;
+}
+function hexRgb(hex) {
+  const s = hex.replace('#', '');
+  return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+}
+function rgba(hex, a) {
+  const [r, g, b] = hexRgb(hex);
+  return `rgba(${r},${g},${b},${a})`;
+}
+function blob(ctx, x, y, rx, ry, hex, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  ctx.scale(rx, ry);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  g.addColorStop(0, rgba(hex, 1));
+  g.addColorStop(0.55, rgba(hex, 0.55));
+  g.addColorStop(1, rgba(hex, 0));
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, 1, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
+// ---------- 共享纹理 ----------
+let _starTex = null;
+function starTexture() {
+  if (_starTex) return _starTex;
+  _starTex = texFromCanvas(makeCanvas(64, 64, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.25, 'rgba(255,255,255,0.85)');
+    g.addColorStop(0.55, 'rgba(205,225,255,0.25)');
+    g.addColorStop(1, 'rgba(180,200,255,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  }));
+  return _starTex;
+}
+function glowTexture(warm = true) {
+  return texFromCanvas(makeCanvas(256, 256, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    if (warm) {
+      g.addColorStop(0, 'rgba(255,252,240,1)');
+      g.addColorStop(0.18, 'rgba(255,240,200,0.85)');
+      g.addColorStop(0.45, 'rgba(255,196,110,0.30)');
+      g.addColorStop(0.75, 'rgba(255,150,60,0.08)');
+      g.addColorStop(1, 'rgba(255,140,50,0)');
+    } else {
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.2, 'rgba(200,235,255,0.85)');
+      g.addColorStop(0.5, 'rgba(120,180,255,0.25)');
+      g.addColorStop(1, 'rgba(80,140,255,0)');
+    }
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  }));
+}
+function softCloudTexture() {
+  return texFromCanvas(makeCanvas(128, 128, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    g.addColorStop(0, 'rgba(255,255,255,0.55)');
+    g.addColorStop(0.45, 'rgba(255,255,255,0.18)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  }));
+}
+function galaxySpriteTexture() {
+  return texFromCanvas(makeCanvas(64, 64, (ctx, w, h) => {
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+    ctx.scale(1, 0.58);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 30);
+    g.addColorStop(0, 'rgba(255,252,244,1)');
+    g.addColorStop(0.14, 'rgba(255,242,214,0.92)');
+    g.addColorStop(0.38, 'rgba(255,222,176,0.36)');
+    g.addColorStop(0.70, 'rgba(168,192,255,0.10)');
+    g.addColorStop(1, 'rgba(120,150,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, 30, 0, TAU); ctx.fill();
+    ctx.restore();
+  }));
+}
+
+// 程序化行星表面（真实色系与主要特征，非实测贴图）
+function planetTexture(kind) {
+  const W = 256, H = 128;
+  const c = makeCanvas(W, H, (ctx) => {
+    const rnd = rng(kind === 'earth' ? 37 : kind === 'jupiter' ? 71 : 101);
+    if (kind === 'earth') {
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#0f3a5f'); g.addColorStop(0.5, '#155a88'); g.addColorStop(1, '#0d3356');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      const lands = ['#3d6b3a', '#5b7a3f', '#8a7b4c', '#4f6b34'];
+      for (let i = 0; i < 22; i++) {
+        const cx = rnd() * W, cy = 18 + rnd() * (H - 36);
+        for (let j = 0; j < 5; j++) {
+          blob(ctx, cx + gauss(rnd) * 14, cy + gauss(rnd) * 8, 7 + rnd() * 12, 4 + rnd() * 7, lands[(i + j) % lands.length], 0.8);
+        }
+      }
+      blob(ctx, W * 0.2, 12, 40, 12, '#e8f2fb', 0.8);
+      blob(ctx, W * 0.78, H - 12, 40, 12, '#e8f2fb', 0.8);
+      for (let i = 0; i < 26; i++) {
+        blob(ctx, rnd() * W, rnd() * H, 10 + rnd() * 18, 4 + rnd() * 6, '#ffffff', 0.24);
+      }
+    } else if (kind === 'jupiter' || kind === 'saturn') {
+      const pal = kind === 'jupiter'
+        ? ['#d9c19a', '#b68557', '#e8d9bd', '#9c6b46', '#cdae82', '#e3cfac']
+        : ['#e0cf9f', '#c4ac76', '#ece0bd', '#b29a6a', '#d7c392', '#e8d9b2'];
+      ctx.fillStyle = pal[0]; ctx.fillRect(0, 0, W, H);
+      for (let y = 0; y < H; y += 3) {
+        const idx = Math.floor((Math.sin(y * 0.12) * 0.5 + 0.5) * 4 + rnd() * 2) % pal.length;
+        ctx.globalAlpha = 0.55 + rnd() * 0.35;
+        ctx.fillStyle = pal[idx];
+        ctx.fillRect(0, y, W, 4);
+      }
+      ctx.globalAlpha = 1;
+      for (let i = 0; i < 18; i++) {
+        blob(ctx, rnd() * W, rnd() * H, 18 + rnd() * 26, 2 + rnd() * 3, i % 2 ? '#fff3da' : '#7a4d31', 0.28);
+      }
+      if (kind === 'jupiter') {
+        blob(ctx, W * 0.68, H * 0.62, 17, 9, '#b85a3c', 0.9);
+        blob(ctx, W * 0.68, H * 0.62, 11, 5.5, '#d77a55', 0.7);
+      }
+    } else if (kind === 'mars') {
+      ctx.fillStyle = '#ad4f2d'; ctx.fillRect(0, 0, W, H);
+      for (let i = 0; i < 26; i++) blob(ctx, rnd() * W, rnd() * H, 10 + rnd() * 20, 6 + rnd() * 12, i % 2 ? '#7d3a24' : '#cf8a5d', 0.45);
+      blob(ctx, W * 0.5, 6, 34, 9, '#f1e7dc', 0.85);
+      blob(ctx, W * 0.5, H - 6, 34, 9, '#f1e7dc', 0.85);
+    } else if (kind === 'venus') {
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#d2b884'); g.addColorStop(0.5, '#ecdcb3'); g.addColorStop(1, '#c7a975');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      for (let i = 0; i < 28; i++) blob(ctx, rnd() * W, rnd() * H, 16 + rnd() * 30, 5 + rnd() * 9, i % 2 ? '#fff0cc' : '#a88b58', 0.35);
+    } else {
+      // 水星 / 月球：灰岩 + 环形山
+      const base = kind === 'moon' ? '#a9a9a6' : '#8e8b85';
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#7f7d78'); g.addColorStop(0.5, base); g.addColorStop(1, '#77756f');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      for (let i = 0; i < 36; i++) {
+        const cx = rnd() * W, cy = rnd() * H, rr = 2 + rnd() * 8;
+        ctx.strokeStyle = 'rgba(235,235,230,0.35)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(cx, cy, rr, 0, TAU); ctx.stroke();
+        blob(ctx, cx, cy, rr, rr, '#3c3a36', 0.45);
+      }
+      for (let i = 0; i < 14; i++) blob(ctx, rnd() * W, rnd() * H, 10 + rnd() * 16, 5 + rnd() * 9, '#6b6963', 0.3);
+    }
+  });
+  return texFromCanvas(c);
+}
+
+function labelSprite(text, fontPx = 26, worldScale = 1, color = '#d7e8f5') {
+  const font = `500 ${fontPx}px "PingFang SC","Microsoft YaHei",sans-serif`;
+  const tmp = document.createElement('canvas').getContext('2d');
+  tmp.font = font;
+  const tw = Math.ceil(tmp.measureText(text).width);
+  const w = tw + 16, h = fontPx + 14;
+  const c = makeCanvas(w, h, (ctx) => {
+    ctx.font = font;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.shadowColor = 'rgba(0,0,0,0.9)';
+    ctx.shadowBlur = 5;
+    ctx.fillStyle = color;
+    ctx.fillText(text, w / 2, h / 2 + 1);
+  });
+  const mat = new THREE.SpriteMaterial({
+    map: texFromCanvas(c), transparent: true, depthWrite: false, depthTest: false
+  });
+  const sp = new THREE.Sprite(mat);
+  const k = 0.055 * worldScale;
+  sp.scale.set(w * k, h * k, 1);
+  sp.renderOrder = 10;
+  return sp;
+}
+
+function makeStarfield(count, rMin, rMax, size, seed = 1234, gain = 1) {
+  const rnd = rng(seed);
+  const pos = new Float32Array(count * 3);
+  const col = new Float32Array(count * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    const u = rnd() * 2 - 1;
+    const th = rnd() * TAU;
+    const s = Math.sqrt(Math.max(0, 1 - u * u));
+    const r = rMin + rnd() * (rMax - rMin);
+    pos[i * 3] = Math.cos(th) * s * r;
+    pos[i * 3 + 1] = u * r;
+    pos[i * 3 + 2] = Math.sin(th) * s * r;
+    const t = rnd();
+    if (t < 0.2) c.setHSL(0.08, 0.5, 0.85);
+    else if (t < 0.62) c.setHSL(0.58, 0.35, 0.86);
+    else c.setHSL(0.6, 0.12, 0.9);
+    const b = (0.4 + rnd() * 0.6) * gain;
+    col[i * 3] = c.r * b; col[i * 3 + 1] = c.g * b; col[i * 3 + 2] = c.b * b;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const mat = new THREE.PointsMaterial({
+    size, map: starTexture(), transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, vertexColors: true, sizeAttenuation: true
+  });
+  return new THREE.Points(geo, mat);
+}
+
+function makeRenderer(canvas) {
+  const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
+  r.setClearColor(0x01030a, 1);
+  if ('outputEncoding' in r && THREE.sRGBEncoding) r.outputEncoding = THREE.sRGBEncoding;
+  return r;
+}
+
+function resizeView(v) {
+  const c = v.canvas;
+  const w = c.clientWidth, h = c.clientHeight;
+  if (!w || !h) return;
+  if (v._w === w && v._h === h) return;
+  v._w = w; v._h = h;
+  v.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  v.renderer.setSize(w, h, false);
+  v.camera.aspect = w / h;
+  v.camera.updateProjectionMatrix();
+}
+
+// ---------- ① 太阳系：三维七政 + 地球 ----------
+function buildSolar(canvas) {
+  const renderer = makeRenderer(canvas);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(42, 2, 0.1, 500);
+  camera.position.set(0, 27, 49);
+  camera.lookAt(0, 0, 0);
+
+  scene.add(makeStarfield(900, 90, 210, 0.55, 2024, 0.9));
+  scene.add(new THREE.AmbientLight(0x4a5c70, 0.85));
+  const sunLight = new THREE.PointLight(0xfff0d4, 2.1, 0);
+  scene.add(sunLight);
+
+  // 太阳：亮核 + 双层辉光
+  const sun = new THREE.Mesh(
+    new THREE.SphereGeometry(2.6, 40, 28),
+    new THREE.MeshBasicMaterial({ color: 0xffd98c })
+  );
+  scene.add(sun);
+  const gt = glowTexture(true);
+  const glowA = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: gt, color: 0xffe3a8, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.95
+  }));
+  glowA.scale.set(17, 17, 1); scene.add(glowA);
+  const glowB = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: gt, color: 0xffc97a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.42
+  }));
+  glowB.scale.set(40, 40, 1); scene.add(glowB);
+  const sunLabel = labelSprite('太阳', 26, 0.8, '#ffe9bd');
+  sunLabel.position.set(0, -4.2, 0);
+  scene.add(sunLabel);
+
+  // 轨道线（压缩显示半径）
+  for (const p of SOLAR_BODIES) {
+    const pts = [];
+    const N = 180;
+    for (let i = 0; i <= N; i++) {
+      const a = i / N * TAU;
+      pts.push(new THREE.Vector3(Math.cos(a) * p.orbit, 0, Math.sin(a) * p.orbit));
+    }
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({ color: 0x4a6a82, transparent: true, opacity: p.key === 'Earth' ? 0.55 : 0.32 })
+    );
+    scene.add(line);
+  }
+
+  // 行星
+  const bodies = [];
+  SOLAR_BODIES.forEach((p, idx) => {
+    const grp = new THREE.Group();
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(p.r, 30, 22),
+      new THREE.MeshStandardMaterial({ map: planetTexture(p.key.toLowerCase()), roughness: 0.95, metalness: 0 })
+    );
+    grp.add(mesh);
+    const lbl = labelSprite(p.name, 21, 0.68, '#d4e4f0');
+    lbl.position.set(0, p.r + 1.25, 0);
+    grp.add(lbl);
+    if (p.key === 'Saturn') {
+      for (const [ri, ro, op] of [[1.45, 1.78, 0.55], [1.84, 2.16, 0.42], [2.24, 2.42, 0.24]]) {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(p.r * ri, p.r * ro, 72),
+          new THREE.MeshBasicMaterial({ color: 0xd9c69b, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false })
+        );
+        ring.rotation.x = -Math.PI / 2 + 0.24;
+        ring.rotation.z = 0.12;
+        grp.add(ring);
+      }
+    }
+    grp.userData.spin = 0.8 + idx * 0.12;
+    scene.add(grp);
+    bodies.push({ def: p, group: grp, mesh });
+  });
+
+  // 月球
+  const moon = new THREE.Mesh(
+    new THREE.SphereGeometry(0.13, 18, 14),
+    new THREE.MeshStandardMaterial({ map: planetTexture('moon'), roughness: 1, metalness: 0 })
+  );
+  scene.add(moon);
+  const moonLabel = labelSprite('月', 19, 0.55, '#dbe6ef');
+  scene.add(moonLabel);
+
+  return { canvas, renderer, scene, camera, bodies, moon, moonLabel, last: null };
+}
+
+function updateSolar(v, simDate) {
+  const A = astro();
+  if (!A || !A.HelioVector || !A.Rotation_EQJ_ECL) return null;
+  try {
+    const rot = A.Rotation_EQJ_ECL();
+    let earthPos = null, rAU = null;
+    for (const b of v.bodies) {
+      const vec = A.RotateVector(rot, A.HelioVector(A.Body[b.def.key], simDate));
+      const len = Math.hypot(vec.x, vec.y, vec.z) || 1;
+      const r = b.def.orbit;
+      // 黄道坐标 (x,y,z) → 场景 (x, z, y)：黄道面落在 XZ 平面
+      b.group.position.set(vec.x / len * r, vec.z / len * r, vec.y / len * r);
+      b.mesh.rotation.y = (simDate.getTime() / DAY_MS) * b.group.userData.spin % TAU;
+      if (b.def.key === 'Earth') { earthPos = b.group.position; rAU = len; }
+    }
+    const gm = A.EclipticGeoMoon(simDate);
+    const lat = (gm.lat || 0) * RAD, lon = gm.lon * RAD;
+    const dir = new THREE.Vector3(Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon));
+    if (earthPos) {
+      const mp = earthPos.clone().addScaledVector(dir, 1.8);
+      v.moon.position.copy(mp);
+      v.moonLabel.position.copy(mp).add(new THREE.Vector3(0, 0.62, 0));
+    }
+    const pa = A.MoonPhase(simDate);
+    const info = { rAU, distKm: rAU * AU_KM, phaseAngle: pa, illum: (1 - Math.cos(pa * RAD)) / 2 };
+    v.last = info;
+    return info;
+  } catch (err) {
+    return null;
+  }
+}
+
+// ---------- ② 银河系：三维旋臂星系 ----------
+function buildGalaxy(canvas) {
+  const renderer = makeRenderer(canvas);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(42, 2, 0.1, 500);
+  camera.position.set(0, 17, 27);
+  camera.lookAt(0, 0, 0);
+  scene.add(makeStarfield(520, 70, 160, 0.55, 77, 0.85));
+
+  const galaxy = new THREE.Group();
+  scene.add(galaxy);
+
+  const rnd = rng(2024);
+  const ARMS = 4;
+  // 旋臂 + 盘面恒星粒子
+  const diskN = 5200;
+  const dPos = new Float32Array(diskN * 3);
+  const dCol = new Float32Array(diskN * 3);
+  const col = new THREE.Color();
+  for (let i = 0; i < diskN; i++) {
+    const r = 1.2 + Math.pow(rnd(), 0.62) * 16.4;
+    let th;
+    if (rnd() < 0.74) {
+      const arm = Math.floor(rnd() * ARMS);
+      th = arm * (TAU / ARMS) + Math.log(r / 1.2) * 1.65 + gauss(rnd) * 0.17;
+    } else {
+      th = rnd() * TAU;
+    }
+    dPos[i * 3] = Math.cos(th) * r;
+    dPos[i * 3 + 1] = gauss(rnd) * (0.22 + (r < 3.5 ? 0.55 : 0.08));
+    dPos[i * 3 + 2] = Math.sin(th) * r;
+    const warm = rnd() < (r < 5 ? 0.45 : 0.16);
+    if (warm) col.setHSL(0.09 + rnd() * 0.03, 0.55, 0.62 + rnd() * 0.18);
+    else col.setHSL(0.58 + rnd() * 0.05, 0.35 + rnd() * 0.25, 0.62 + rnd() * 0.28);
+    const b = 0.5 + rnd() * 0.5;
+    dCol[i * 3] = col.r * b; dCol[i * 3 + 1] = col.g * b; dCol[i * 3 + 2] = col.b * b;
+  }
+  const dGeo = new THREE.BufferGeometry();
+  dGeo.setAttribute('position', new THREE.BufferAttribute(dPos, 3));
+  dGeo.setAttribute('color', new THREE.BufferAttribute(dCol, 3));
+  galaxy.add(new THREE.Points(dGeo, new THREE.PointsMaterial({
+    size: 0.38, map: starTexture(), transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, vertexColors: true, sizeAttenuation: true
+  })));
+
+  // 核球
+  const bN = 1100;
+  const bPos = new Float32Array(bN * 3);
+  const bCol = new Float32Array(bN * 3);
+  for (let i = 0; i < bN; i++) {
+    const r = Math.abs(gauss(rnd)) * 1.6;
+    const u = rnd() * 2 - 1, th = rnd() * TAU, s = Math.sqrt(1 - u * u);
+    bPos[i * 3] = Math.cos(th) * s * r;
+    bPos[i * 3 + 1] = u * r * 0.55;
+    bPos[i * 3 + 2] = Math.sin(th) * s * r;
+    col.setHSL(0.1, 0.55, 0.68 + rnd() * 0.2);
+    const b = 0.45 + rnd() * 0.4;
+    bCol[i * 3] = col.r * b; bCol[i * 3 + 1] = col.g * b; bCol[i * 3 + 2] = col.b * b;
+  }
+  const bGeo = new THREE.BufferGeometry();
+  bGeo.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
+  bGeo.setAttribute('color', new THREE.BufferAttribute(bCol, 3));
+  galaxy.add(new THREE.Points(bGeo, new THREE.PointsMaterial({
+    size: 0.58, map: starTexture(), transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, vertexColors: true, sizeAttenuation: true
+  })));
+
+  // 晕星
+  const hN = 260;
+  const hPos = new Float32Array(hN * 3);
+  for (let i = 0; i < hN; i++) {
+    const r = 4 + rnd() * 17, u = rnd() * 2 - 1, th = rnd() * TAU, s = Math.sqrt(1 - u * u);
+    hPos[i * 3] = Math.cos(th) * s * r;
+    hPos[i * 3 + 1] = u * r * 0.6;
+    hPos[i * 3 + 2] = Math.sin(th) * s * r;
+  }
+  const hGeo = new THREE.BufferGeometry();
+  hGeo.setAttribute('position', new THREE.BufferAttribute(hPos, 3));
+  galaxy.add(new THREE.Points(hGeo, new THREE.PointsMaterial({
+    size: 0.5, color: 0x9fb7d8, map: starTexture(), transparent: true, opacity: 0.5,
+    depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true
+  })));
+
+  // 核球辉光
+  const gtex = glowTexture(true);
+  const coreA = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: gtex, color: 0xffe0a8, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.95
+  }));
+  coreA.scale.set(8.5, 8.5, 1); galaxy.add(coreA);
+  const coreB = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: gtex, color: 0xffc37a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.4
+  }));
+  coreB.scale.set(19, 19, 1); galaxy.add(coreB);
+
+  // 星云斑（恒星形成区）
+  const cloudTex = softCloudTexture();
+  const rnd2 = rng(4242);
+  for (let i = 0; i < 9; i++) {
+    const r = 4 + rnd2() * 11;
+    const arm = Math.floor(rnd2() * ARMS);
+    const th = arm * (TAU / ARMS) + Math.log(r / 1.2) * 1.65 + (rnd2() - 0.5) * 0.4;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: cloudTex,
+      color: i % 3 === 0 ? 0x6a86c8 : (i % 3 === 1 ? 0xb27ba6 : 0x4f8fb5),
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.17
+    }));
+    sp.position.set(Math.cos(th) * r, gauss(rnd2) * 0.2, Math.sin(th) * r);
+    const sz = 3.4 + rnd2() * 3.8;
+    sp.scale.set(sz, sz, 1);
+    galaxy.add(sp);
+  }
+
+  // 太阳系标记（位于猎户臂附近，约 8 kpc ≈ 半径 0.53 处）
+  const sunR = 9.3;
+  const sunTh = Math.log(sunR / 1.2) * 1.65;
+  const sunPos = new THREE.Vector3(Math.cos(sunTh) * sunR, 0.22, Math.sin(sunTh) * sunR);
+  const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture(false), color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.95
+  }));
+  sunGlow.position.copy(sunPos);
+  sunGlow.scale.set(2.6, 2.6, 1);
+  galaxy.add(sunGlow);
+  const sunDot = new THREE.Mesh(
+    new THREE.SphereGeometry(0.16, 12, 10),
+    new THREE.MeshBasicMaterial({ color: 0xfff5d8 })
+  );
+  sunDot.position.copy(sunPos);
+  galaxy.add(sunDot);
+  const sunLbl = labelSprite('太阳系', 22, 0.62, '#d9f0f6');
+  sunLbl.position.copy(sunPos).add(new THREE.Vector3(0, 1.55, 0));
+  galaxy.add(sunLbl);
+
+  return { canvas, renderer, scene, camera, galaxy, sunPos };
+}
+
+// ---------- ③ 宇宙级：三维星系深场 ----------
+function buildUniverse(canvas) {
+  const renderer = makeRenderer(canvas);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(46, 2, 0.1, 600);
+  camera.position.set(0, 9, 35);
+  camera.lookAt(0, 0, 0);
+  scene.add(makeStarfield(850, 80, 200, 0.5, 909, 0.8));
+
+  // 淡淡的宇宙网背景云雾
+  const cloudTex = softCloudTexture();
+  const rnd = rng(9091);
+  for (let i = 0; i < 5; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: cloudTex, color: i % 2 ? 0x384f8f : 0x5a3a72, transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.13
+    }));
+    sp.position.set((rnd() * 2 - 1) * 22, (rnd() * 2 - 1) * 10, (rnd() * 2 - 1) * 14 - 4);
+    const sz = 20 + rnd() * 16;
+    sp.scale.set(sz, sz, 1);
+    scene.add(sp);
+  }
+
+  // 宇宙网节点（团簇）
+  const nodes = [];
+  for (let i = 0; i < 14; i++) {
+    const u = rnd() * 2 - 1, th = rnd() * TAU, s = Math.sqrt(1 - u * u);
+    const r = 4 + rnd() * 18;
+    nodes.push(new THREE.Vector3(Math.cos(th) * s * r, u * r * 0.6, Math.sin(th) * s * r));
+  }
+
+  const COUNT = 520;
+  const geo = new THREE.PlaneGeometry(1, 1);
+  const mat = new THREE.MeshBasicMaterial({
+    map: galaxySpriteTexture(), transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+  });
+  const mesh = new THREE.InstancedMesh(geo, mat, COUNT);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(mesh);
+
+  const palette = [0xfff3dd, 0xdbe6ff, 0xffe1c2, 0xc7d4ff, 0xfff0cf, 0xf3d9c9];
+  const seeds = [];
+  for (let i = 0; i < COUNT; i++) {
+    let p;
+    if (i < 150) {
+      const n = nodes[Math.floor(rnd() * nodes.length)];
+      p = new THREE.Vector3(n.x + gauss(rnd) * 2.4, n.y + gauss(rnd) * 1.8, n.z + gauss(rnd) * 2.4);
+    } else {
+      const a = nodes[Math.floor(rnd() * nodes.length)];
+      const b = nodes[Math.floor(rnd() * nodes.length)];
+      const t = 0.15 + rnd() * 0.85;
+      p = new THREE.Vector3(
+        a.x + (b.x - a.x) * t + gauss(rnd) * 1.4,
+        a.y + (b.y - a.y) * t + gauss(rnd) * 1.0,
+        a.z + (b.z - a.z) * t + gauss(rnd) * 1.4
+      );
+    }
+    const c = new THREE.Color(palette[Math.floor(rnd() * palette.length)]);
+    seeds.push({
+      base: p,
+      offset: rnd(),
+      size: 0.55 + rnd() * 1.15,
+      aspect: 0.65 + rnd() * 0.7,
+      rot: rnd() * TAU,
+      color: c,
+      bright: 0.55 + rnd() * 0.45
+    });
+  }
+
+  return {
+    canvas, renderer, scene, camera, mesh, seeds,
+    dummy: new THREE.Object3D(),
+    _v: new THREE.Vector3(),
+    _q: new THREE.Quaternion(),
+    _zAxis: new THREE.Vector3(0, 0, 1),
+    _c: new THREE.Color(),
+    phase: 0
+  };
+}
+
+const _camQ = new THREE.Quaternion();
+function updateUniverse(v, phase) {
+  v.phase = phase;
+  v.camera.getWorldQuaternion(_camQ);
+  const mesh = v.mesh;
+  for (let i = 0; i < v.seeds.length; i++) {
+    const s = v.seeds[i];
+    const z = frac(phase + s.offset);
+    const f = 0.45 + 1.05 * z;
+    v._v.copy(s.base).multiplyScalar(f);
+    v._q.setFromAxisAngle(v._zAxis, s.rot);
+    v._q.premultiply(_camQ);
+    const sz = s.size * (0.42 + 0.8 * Math.pow(z, 0.7));
+    v.dummy.position.copy(v._v);
+    v.dummy.quaternion.copy(v._q);
+    v.dummy.scale.set(sz * s.aspect, sz, 1);
+    v.dummy.updateMatrix();
+    mesh.setMatrixAt(i, v.dummy.matrix);
+    const fade = Math.sin(Math.PI * z);
+    const b = fade * fade * s.bright;
+    v._c.copy(s.color).multiplyScalar(b);
+    mesh.setColorAt(i, v._c);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+}
+
+// ---------- 状态与主循环 ----------
 const st = {
   ready: false,
   anchorMs: null,
@@ -47,228 +655,127 @@ const st = {
   elapsedMs: 0,
   paused: false,
   lastFrame: 0,
+  lastDraw: 0,
   lastTextAt: 0,
   rafId: 0,
-  orbitYear: null,
-  dots: [],
-  el: {}
+  views: null,
+  debug: {}
 };
 
-const frac = x => ((x % 1) + 1) % 1;
-const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-const yearFrac = ms => frac(ms / YEAR_MS);
-
 function init() {
-  const svgU = document.getElementById('scaleUniverseSvg');
-  const svgG = document.getElementById('scaleGalaxySvg');
-  const svgS = document.getElementById('scaleSolarSvg');
-  if (!svgU || !svgG || !svgS) return false;
-
-  // ① 宇宙级别：中心“本星系群”，星系点随时间向外流动（哈勃膨胀示意）
-  let dotsHtml = '';
-  for (let i = 0; i < UNIVERSE_DOTS; i++) {
-    const gold = i % 4 === 0;
-    dotsHtml += `<circle class="u-dot" r="${gold ? 1.6 : 1.2}" fill="${gold ? '#e4ca98' : '#c7d6e2'}" opacity="0"/>`;
+  if (typeof window === 'undefined' || !window.THREE) return false;
+  const cU = document.getElementById('scaleUniverseCanvas');
+  const cG = document.getElementById('scaleGalaxyCanvas');
+  const cS = document.getElementById('scaleSolarCanvas');
+  if (!cU || !cG || !cS) return false;
+  try {
+    st.views = {
+      universe: buildUniverse(cU),
+      galaxy: buildGalaxy(cG),
+      solar: buildSolar(cS)
+    };
+  } catch (err) {
+    console.warn('[cosmic-scales] WebGL init failed', err);
+    st.views = null;
+    return false;
   }
-  svgU.innerHTML = `
-    <ellipse cx="180" cy="64" rx="150" ry="54" fill="none" stroke="#2c4459" stroke-dasharray="3 5"/>
-    <ellipse cx="180" cy="64" rx="104" ry="37" fill="none" stroke="#1f3446" stroke-dasharray="1 5"/>
-    <text x="14" y="16" font-size="8" fill="#91a2b4">可观测宇宙 · 星系彼此远离（哈勃膨胀示意）</text>
-    ${dotsHtml}
-    <circle cx="180" cy="64" r="3" fill="#e4ca98"/>
-    <text x="180" y="79" text-anchor="middle" font-size="7" fill="#d9bd86">本星系群</text>`;
-  st.dots = [...svgU.querySelectorAll('.u-dot')];
-
-  // ② 银河系级别：旋臂 + 太阳轨道（8 kpc）+ 太阳系标记
-  const orbitRx = 58, orbitRy = orbitRx * 0.36;
-  svgG.innerHTML = `
-    <ellipse cx="180" cy="64" rx="132" ry="47" fill="#0b1a29" stroke="#2c4459" stroke-dasharray="3 5"/>
-    <ellipse cx="180" cy="64" rx="${orbitRx}" ry="${orbitRy.toFixed(1)}" fill="none" stroke="#8a7448" stroke-dasharray="2 4" opacity=".8"/>
-    <path id="galaxyArms" fill="none" stroke="#6f8da6" stroke-width="1.3" stroke-linecap="round" opacity=".85"/>
-    <ellipse cx="180" cy="64" rx="11" ry="4" fill="#e4ca98" opacity=".9"/>
-    <circle id="galaxySun" cx="238" cy="64" r="3.4" fill="#8fcbd2" stroke="#e8f3f8" stroke-width=".7"/>
-    <text id="galaxySunLabel" x="238" y="55" text-anchor="middle" font-size="8" fill="#bfe0e6">太阳系</text>
-    <text x="180" y="79" text-anchor="middle" font-size="7" fill="#d9bd86">银心</text>
-    <text x="14" y="16" font-size="8" fill="#91a2b4">银河系 · 太阳绕银心（模型推演）</text>`;
-
-  // ③ 太阳系级别：七政（日月 + 五星）与地球的真实历表位置；轨道半径为示意压缩
-  const orbitRings = SOLAR_PLANETS.map(p =>
-    `<ellipse class="s-orbit" data-name="${p.name}" cx="180" cy="64" rx="${p.rpx.toFixed(1)}" ry="${(p.rpx * SQUASH).toFixed(1)}" fill="none" stroke="#22384a" stroke-width="0.8"/>`).join('');
-  const planetEls = SOLAR_PLANETS.map(p => {
-    const saturnRing = p.key === 'Saturn'
-      ? `<ellipse cx="0" cy="0" rx="4.6" ry="1.4" fill="none" stroke="#cbb98a" stroke-width="0.6"/>` : '';
-    return `<g class="s-planet" data-name="${p.name}">`
-      + `<circle r="${p.r}" fill="${p.fill}" stroke="#081420" stroke-width="0.6"/>`
-      + saturnRing
-      + `<text y="${(-p.r - 3.2).toFixed(1)}" text-anchor="middle" font-size="8" fill="#aebfcd">${p.name.slice(0, 1)}</text>`
-      + `</g>`;
-  }).join('');
-  svgS.innerHTML = `
-    ${orbitRings}
-    <circle cx="180" cy="64" r="13" fill="#e4ca98" opacity=".12"/>
-    <circle cx="180" cy="64" r="6" fill="#e4ca98"/>
-    <text x="180" y="82" text-anchor="middle" font-size="7" fill="#f1dfb9">太阳</text>
-    <g id="solarMoonOrbit"><ellipse rx="14" ry="${(14 * SQUASH).toFixed(1)}" fill="none" stroke="#36556c" stroke-width="0.6" stroke-dasharray="1 2"/></g>
-    ${planetEls}
-    <circle id="solarMoon" r="1.5" fill="#e8eef5" opacity=".95"/>
-    <text x="14" y="16" font-size="8" fill="#91a2b4">太阳系 · 七政（日月五星）与地球（真实历表推演）</text>`;
-
-  st.el = {
-    universeReadout: document.getElementById('scaleUniverseReadout'),
-    galaxyReadout: document.getElementById('scaleGalaxyReadout'),
-    solarReadout: document.getElementById('scaleSolarReadout'),
-    clock: document.getElementById('scaleClock'),
-    status: document.getElementById('cosmicStatus'),
-    galaxyArms: document.getElementById('galaxyArms'),
-    galaxySun: document.getElementById('galaxySun'),
-    galaxySunLabel: document.getElementById('galaxySunLabel'),
-    planets: [...svgS.querySelectorAll('.s-planet')],
-    solarMoon: document.getElementById('solarMoon'),
-    solarMoonOrbit: document.getElementById('solarMoonOrbit')
-  };
-
   const layer = document.getElementById('layerCosmic');
   if (layer) layer.addEventListener('toggle', () => { if (layer.open) ensureLoop(); });
   st.ready = true;
   return true;
 }
 
+const el = id => document.getElementById(id);
+
 function updateText(simDate, g) {
   const sec = st.elapsedMs / 1000;
-  if (st.el.universeReadout) {
-    st.el.universeReadout.textContent = `推演 +${(sec * SCALE_SPEEDS.universeGyrPerSec * 10).toFixed(1)} 亿年 · 宇宙年龄约 138 亿年 · 可观测宇宙直径约 930 亿光年 · 哈勃膨胀使星系彼此远离（示意）`;
+  const uRead = el('scaleUniverseReadout');
+  if (uRead) {
+    uRead.textContent = `推演 +${(sec * SCALE_SPEEDS.universeGyrPerSec * 10).toFixed(1)} 亿年 · 宇宙年龄约 138 亿年 · 可观测宇宙直径约 930 亿光年 · 三维星系深场随膨胀彼此远离（示意）`;
   }
-  if (st.el.galaxyReadout) {
-    st.el.galaxyReadout.textContent = `推演 +${(sec * SCALE_SPEEDS.galaxyMyrPerSec).toFixed(0)} 百万年 · 太阳距银心约 ${GALACTIC_MODEL.centerDistanceKpc.toFixed(1)} kpc（约 2.6 万光年）· 速度约 ${GALACTIC_MODEL.circularSpeedKms} km/s · 周期约 ${(GALACTIC_MODEL.orbitalPeriodMyr / 100).toFixed(1)} 亿年（模型参数）`;
+  const gRead = el('scaleGalaxyReadout');
+  if (gRead) {
+    gRead.textContent = `推演 +${(sec * SCALE_SPEEDS.galaxyMyrPerSec).toFixed(0)} 百万年 · 太阳距银心约 ${GALACTIC_MODEL.centerDistanceKpc.toFixed(1)} kpc（约 2.6 万光年）· 速度约 ${GALACTIC_MODEL.circularSpeedKms} km/s · 周期约 ${(GALACTIC_MODEL.orbitalPeriodMyr / 100).toFixed(1)} 亿年（模型参数）`;
   }
-  if (st.el.solarReadout && g) {
+  const sRead = el('scaleSolarReadout');
+  if (sRead && g) {
     const pa = g.phaseAngle;
     const name = pa < 15 || pa > 345 ? '朔（新月）'
       : (Math.abs(pa - 180) < 15 ? '望（满月）' : (pa < 180 ? '盈' : '亏'));
     const ds = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(simDate);
-    st.el.solarReadout.textContent = `推演时刻 ${ds} · 日地距离 ${g.rAU.toFixed(3)} AU（约 ${Math.round(g.distKm).toLocaleString('zh-CN')} km）· 月相 ${name} ${(g.illum * 100).toFixed(0)}% · 七政按真实黄经`;
+    sRead.textContent = `推演时刻 ${ds} · 日地距离 ${g.rAU.toFixed(3)} AU（约 ${Math.round(g.distKm).toLocaleString('zh-CN')} km）· 月相 ${name} ${(g.illum * 100).toFixed(0)}% · 七政按真实黄经`;
   }
-  if (st.el.clock) {
-    st.el.clock.textContent = st.paused
+  const clk = el('scaleClock');
+  if (clk) {
+    clk.textContent = st.paused
       ? '推演已暂停（跟随全局时间暂停）'
       : `推演进行中 · 太阳系 1 秒 ≈ ${SCALE_SPEEDS.solarDaysPerSec} 天 · 银河系 1 秒 ≈ ${SCALE_SPEEDS.galaxyMyrPerSec} 百万年 · 宇宙级 1 秒 ≈ ${(SCALE_SPEEDS.universeGyrPerSec * 10).toFixed(0)} 亿年`;
   }
-  if (st.el.status) st.el.status.textContent = st.paused ? '推演暂停' : '三尺度运转';
+  const status = el('cosmicStatus');
+  if (status) status.textContent = st.paused ? '推演暂停' : '三尺度运转';
 }
 
-function draw(now) {
+function drawAll(now) {
+  const v = st.views;
+  if (!v) return;
   const sec = st.elapsedMs / 1000;
   const anchorMs = st.anchorMs;
 
-  // ① 宇宙级别：星系点沿径向向外流动，越靠外越淡，循环表示膨胀
+  // ① 宇宙级：三维星系深场随膨胀外流
   const pU = frac(yearFrac(anchorMs) + sec * SCALE_SPEEDS.universeGyrPerSec / 13.8);
-  for (let i = 0; i < st.dots.length; i++) {
-    const z = frac(pU + i * 0.6180339887);
-    const ang = i * 2.39996323 + z * 0.55;
-    const rr = 6 + z * 132;
-    const x = 180 + Math.cos(ang) * rr;
-    const y = 64 + Math.sin(ang) * rr * 0.34;
-    const op = Math.sin(Math.PI * z);
-    const dot = st.dots[i];
-    dot.setAttribute('cx', x.toFixed(1));
-    dot.setAttribute('cy', y.toFixed(1));
-    dot.setAttribute('opacity', (op * 0.85).toFixed(2));
-  }
+  const vu = v.universe;
+  resizeView(vu);
+  updateUniverse(vu, pU);
+  vu.renderer.render(vu.scene, vu.camera);
 
-  // ② 银河系级别：旋臂与太阳轨道同步角速度旋转（模型推演）
-  const gPhi = TAU * frac(yearFrac(anchorMs)
-    + sec * SCALE_SPEEDS.galaxyMyrPerSec / GALACTIC_MODEL.orbitalPeriodMyr);
-  let armD = '';
-  for (let arm = 0; arm < GALAXY_ARMS; arm++) {
-    for (let k = 0; k <= ARM_SAMPLES; k++) {
-      const u = k / ARM_SAMPLES;
-      const rr = 9 + Math.pow(u, 0.85) * 106;
-      const th = arm * Math.PI + gPhi + u * 2.35;
-      const x = 180 + Math.cos(th) * rr;
-      const y = 64 + Math.sin(th) * rr * 0.36;
-      armD += (k === 0 ? 'M' : 'L') + x.toFixed(1) + ' ' + y.toFixed(1) + ' ';
-    }
-  }
-  if (st.el.galaxyArms) st.el.galaxyArms.setAttribute('d', armD.trim());
-  const sunX = 180 + Math.cos(gPhi) * 58;
-  const sunY = 64 + Math.sin(gPhi) * 58 * 0.36;
-  if (st.el.galaxySun) {
-    st.el.galaxySun.setAttribute('cx', sunX.toFixed(1));
-    st.el.galaxySun.setAttribute('cy', sunY.toFixed(1));
-  }
-  if (st.el.galaxySunLabel) {
-    st.el.galaxySunLabel.setAttribute('x', clamp(sunX, 26, 334).toFixed(1));
-    st.el.galaxySunLabel.setAttribute('y', Math.max(24, sunY - 9).toFixed(1));
-  }
+  // ② 银河系：三维旋臂星系旋转
+  const gPhi = TAU * frac(yearFrac(anchorMs) + sec * SCALE_SPEEDS.galaxyMyrPerSec / GALACTIC_MODEL.orbitalPeriodMyr);
+  const vg = v.galaxy;
+  resizeView(vg);
+  vg.galaxy.rotation.y = gPhi;
+  vg.renderer.render(vg.scene, vg.camera);
 
-  // ③ 太阳系级别：推演时刻 = 起点 + 已推演墙钟 × 10 天/秒；七政与地球位置取真实黄经
+  // ③ 太阳系：真实历表位置 + 太阳光照
   const simMs = anchorMs + st.elapsedMs * (SCALE_SPEEDS.solarDaysPerSec * DAY_MS / 1000);
   const simDate = new Date(simMs);
-  const A = astro();
-  let g = null;
-  if (A && A.HelioVector && A.Body && A.Rotation_EQJ_ECL) {
-    try {
-      const rotEcl = A.Rotation_EQJ_ECL();
-      const lonOf = body => {
-        const v = A.RotateVector(rotEcl, A.HelioVector(A.Body[body], simDate));
-        return norm360(Math.atan2(v.y, v.x) / RAD);
-      };
-      const earthVec = A.HelioVector(A.Body.Earth, simDate);
-      const rAU = Math.sqrt(earthVec.x * earthVec.x + earthVec.y * earthVec.y + earthVec.z * earthVec.z);
-      const earthPos = { x: 180, y: 64 };
-      for (let i = 0; i < SOLAR_PLANETS.length; i++) {
-        const p = SOLAR_PLANETS[i];
-        const lon = lonOf(p.key);
-        const a = lon * RAD;
-        const x = 180 + Math.cos(a) * p.rpx;
-        const y = 64 - Math.sin(a) * p.rpx * SQUASH;
-        if (p.key === 'Earth') { earthPos.x = x; earthPos.y = y; }
-        const el = st.el.planets[i];
-        if (el) el.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
-      }
-      const moonLon = A.EclipticGeoMoon(simDate).lon;
-      const phaseAngle = A.MoonPhase(simDate);
-      const mRad = moonLon * RAD;
-      const mx = earthPos.x + Math.cos(mRad) * 14;
-      const my = earthPos.y - Math.sin(mRad) * 14 * SQUASH;
-      if (st.el.solarMoon) {
-        st.el.solarMoon.setAttribute('cx', mx.toFixed(1));
-        st.el.solarMoon.setAttribute('cy', my.toFixed(1));
-      }
-      if (st.el.solarMoonOrbit) {
-        st.el.solarMoonOrbit.setAttribute('transform', `translate(${earthPos.x.toFixed(1)} ${earthPos.y.toFixed(1)})`);
-      }
-      g = {
-        rAU,
-        distKm: rAU * 149597870.7,
-        phaseAngle,
-        illum: (1 - Math.cos(phaseAngle * RAD)) / 2
-      };
-    } catch (err) {
-      g = null;
-    }
-  }
+  const vs = v.solar;
+  resizeView(vs);
+  const g = updateSolar(vs, simDate);
+  vs.renderer.render(vs.scene, vs.camera);
 
   if (now - st.lastTextAt > 250) {
     updateText(simDate, g);
     st.lastTextAt = now;
   }
+  st.debug = {
+    galaxyAngle: vg.galaxy.rotation.y,
+    universePhase: pU,
+    solarSimMs: simMs,
+    planets: vs.bodies.map(b => ({
+      name: b.def.name,
+      pos: [+b.group.position.x.toFixed(3), +b.group.position.y.toFixed(3), +b.group.position.z.toFixed(3)]
+    }))
+  };
 }
 
 function frame(now) {
   st.rafId = 0;
-  const layer = document.getElementById('layerCosmic');
+  const layer = el('layerCosmic');
   if (!layer || !layer.open) return;
   const dt = st.lastFrame ? Math.min(200, Math.max(0, now - st.lastFrame)) : 0;
   st.lastFrame = now;
   if (!st.paused) st.elapsedMs += dt;
-  draw(now);
+  if (now - st.lastDraw >= 33) {
+    st.lastDraw = now;
+    drawAll(now);
+  }
   st.rafId = requestAnimationFrame(frame);
 }
 
 function ensureLoop() {
   if (st.rafId) return;
   st.lastFrame = 0;
+  st.lastDraw = 0;
   st.rafId = requestAnimationFrame(frame);
 }
 
@@ -283,6 +790,7 @@ export function renderCosmicScales(d, opts = {}) {
     st.anchorMs = ms;
     st.elapsedMs = 0;
     st.lastFrame = 0;
+    st.lastDraw = 0;
     st.lastTextAt = 0;
   }
   st.lastDateMs = ms;
@@ -292,6 +800,28 @@ export function renderCosmicScales(d, opts = {}) {
     st.lastFrame = 0;
     st.lastTextAt = 0;
   }
-  const layer = document.getElementById('layerCosmic');
+  const layer = el('layerCosmic');
   if (layer && layer.open) ensureLoop();
+}
+
+// 供端到端测试读取内部推演状态（不影响页面行为）
+if (typeof window !== 'undefined') {
+  window.__cosmicScales = {
+    snapshot() {
+      const vg = st.views && st.views.galaxy;
+      return {
+        ready: st.ready,
+        paused: st.paused,
+        elapsedMs: st.elapsedMs,
+        galaxyAngle: vg ? vg.galaxy.rotation.y : null,
+        universePhase: st.debug.universePhase != null ? st.debug.universePhase : 0,
+        solarSimMs: st.debug.solarSimMs || null,
+        planets: st.debug.planets || [],
+        canvases: ['scaleUniverseCanvas', 'scaleGalaxyCanvas', 'scaleSolarCanvas'].map(id => {
+          const c = document.getElementById(id);
+          return c ? [c.width, c.height] : null;
+        })
+      };
+    }
+  };
 }

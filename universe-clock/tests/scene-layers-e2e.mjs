@@ -13,7 +13,7 @@ const errors = [];
 page.on('pageerror', e => errors.push(String(e)));
 
 await page.goto('http://127.0.0.1:8080/', { waitUntil: 'domcontentloaded' });
-await page.waitForFunction(() => window.__UC_LOADED_VERSION === '2.0.2', { timeout: 30000 });
+await page.waitForFunction(() => window.__UC_LOADED_VERSION === '2.0.3', { timeout: 30000 });
 await page.waitForTimeout(700);
 await page.selectOption('#placePreset', '39.9042,116.4074,43,Beijing');
 await page.waitForTimeout(600);
@@ -93,7 +93,7 @@ await page.waitForTimeout(250);
 const m = await page.evaluate(() => {
   const main = document.querySelector('main.main').getBoundingClientRect();
   const rail = document.querySelector('.annotation-rail').getBoundingClientRect();
-  const svg = document.getElementById('scaleUniverseSvg').getBoundingClientRect();
+  const svg = document.getElementById('scaleUniverseCanvas').getBoundingClientRect();
   const panel = document.getElementById('layerCosmic').getBoundingClientRect();
   return {
     mainW: Math.round(main.width), railW: Math.round(rail.width),
