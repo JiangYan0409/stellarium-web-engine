@@ -1,11 +1,11 @@
-// V2.0.3 宇宙尺度层：三尺度真实视角（WebGL / Three.js）
+// V2.0.4 宇宙尺度层：三尺度真实视角（WebGL / Three.js）
 // ① 宇宙级别：三维星系深场与宇宙膨胀（示意）
 // ② 银河系级别：三维旋臂星系（粒子/星云/核球辉光）+ 太阳绕银心（模型推演）
 // ③ 太阳系级别：三维七政（日、月、水金火木土）+ 地球，位置取自真实历表并受太阳光照
 // 三景仍以全局时间（现实时刻或探索时刻）为推演起点，随现实时钟持续运转；
 // 界面明示各尺度示意加速；暂停全局时间则推演冻结。银河/宇宙为模型示意，不冒充实测。
 
-import { GALACTIC_MODEL } from './cosmic-location.js?v=2.0.3';
+import { GALACTIC_MODEL } from './cosmic-location.js?v=2.0.4';
 
 const TAU = Math.PI * 2;
 const RAD = Math.PI / 180;
@@ -283,6 +283,125 @@ function resizeView(v) {
   v.renderer.setSize(w, h, false);
   v.camera.aspect = w / h;
   v.camera.updateProjectionMatrix();
+}
+
+// ---------- 相机轨道控制：拖动旋转 / 滚轮·双指缩放 / 双击重置 ----------
+function makeRig(v, { minDist, maxDist, minEl = -1.35, maxEl = 1.35 }) {
+  const p = v.camera.position;
+  const dist = Math.hypot(p.x, p.y, p.z) || 1;
+  const az = Math.atan2(p.x, p.z);
+  const el = Math.asin(Math.max(-1, Math.min(1, p.y / dist)));
+  v.rig = { az, el, dist, tAz: az, tEl: el, tDist: dist, def: { az, el, dist }, minDist, maxDist, minEl, maxEl };
+  return v.rig;
+}
+
+function applyRig(v) {
+  const r = v.rig;
+  if (!r) return;
+  // 平滑趋近目标，产生“飞行穿梭”的阻尼感
+  r.az += (r.tAz - r.az) * 0.16;
+  r.el += (r.tEl - r.el) * 0.16;
+  r.dist += (r.tDist - r.dist) * 0.16;
+  const ce = Math.cos(r.el);
+  v.camera.position.set(r.dist * ce * Math.sin(r.az), r.dist * Math.sin(r.el), r.dist * ce * Math.cos(r.az));
+  v.camera.lookAt(0, 0, 0);
+  v.camera.updateMatrixWorld();
+}
+
+function resetRig(v) {
+  const r = v.rig;
+  if (!r) return;
+  r.az = r.tAz = r.def.az;
+  r.el = r.tEl = r.def.el;
+  r.dist = r.tDist = r.def.dist;
+}
+
+function bindControls(v) {
+  const c = v.canvas;
+  const pointers = new Map();
+  let pinchD = 0;
+  const zoom = factor => {
+    const r = v.rig;
+    if (!r) return;
+    r.tDist = Math.max(r.minDist, Math.min(r.maxDist, r.tDist * factor));
+  };
+  c.addEventListener('pointerdown', e => {
+    try { c.setPointerCapture?.(e.pointerId); } catch (_) {}
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinchD = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+  });
+  c.addEventListener('pointermove', e => {
+    const prev = pointers.get(e.pointerId);
+    if (!prev) return;
+    const cur = { x: e.clientX, y: e.clientY };
+    pointers.set(e.pointerId, cur);
+    if (pointers.size === 1) {
+      const r = v.rig;
+      if (!r) return;
+      const dx = cur.x - prev.x, dy = cur.y - prev.y;
+      r.tAz -= dx * 0.0065;
+      r.tEl = Math.max(r.minEl, Math.min(r.maxEl, r.tEl + dy * 0.0065));
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinchD > 0 && d > 0) zoom(pinchD / d);
+      pinchD = d;
+    }
+  });
+  const end = e => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinchD = 0;
+  };
+  c.addEventListener('pointerup', end);
+  c.addEventListener('pointercancel', end);
+  c.addEventListener('pointerleave', end);
+  c.addEventListener('wheel', e => {
+    e.preventDefault();
+    zoom(Math.exp(e.deltaY * 0.0012));
+  }, { passive: false });
+  c.addEventListener('dblclick', () => resetRig(v));
+}
+
+// ---------- 沉浸视角：把场景放大到全屏，自由进入、穿梭 ----------
+let immersiveKey = null;
+const IMMERSIVE_TITLES = {
+  universe: '① 宇宙级别 · 三维星系深场（模型示意）',
+  galaxy: '② 银河系级别 · 三维银河与太阳轨道（模型参数）',
+  solar: '③ 太阳系级别 · 七政与地球（真实历表）'
+};
+
+function enterImmersive(key) {
+  const v = st.views && st.views[key];
+  const overlay = el('cosmicImmersive'), stage = el('immersiveStage');
+  if (!v || !overlay || !stage) return false;
+  if (immersiveKey) exitImmersive();
+  if (!v.homeParent) v.homeParent = { parent: v.canvas.parentElement, next: v.canvas.nextSibling };
+  immersiveKey = key;
+  stage.appendChild(v.canvas);
+  overlay.hidden = false;
+  document.body.classList.add('immersive-open');
+  const t = el('immersiveTitle');
+  if (t) t.textContent = IMMERSIVE_TITLES[key] || '沉浸视角';
+  // 进入时保持当前机位，确保整个场景先完整可见；之后由用户自由缩放穿梭
+  ensureLoop();
+  return true;
+}
+
+function exitImmersive() {
+  if (!immersiveKey) return false;
+  const v = st.views && st.views[immersiveKey];
+  if (v && v.homeParent && v.homeParent.parent) {
+    v.homeParent.parent.insertBefore(v.canvas, v.homeParent.next || null);
+    v.homeParent = null;
+  }
+  const overlay = el('cosmicImmersive');
+  if (overlay) overlay.hidden = true;
+  document.body.classList.remove('immersive-open');
+  immersiveKey = null;
+  return true;
 }
 
 // ---------- ① 太阳系：三维七政 + 地球 ----------
@@ -679,6 +798,20 @@ function init() {
     st.views = null;
     return false;
   }
+  makeRig(st.views.universe, { minDist: 8, maxDist: 170, minEl: -1.4, maxEl: 1.4 });
+  makeRig(st.views.galaxy, { minDist: 11, maxDist: 130, minEl: -1.4, maxEl: 1.4 });
+  makeRig(st.views.solar, { minDist: 6, maxDist: 150, minEl: -1.45, maxEl: 1.45 });
+  for (const v of Object.values(st.views)) bindControls(v);
+
+  document.querySelectorAll('[data-scale-enter]').forEach(btn => {
+    btn.addEventListener('click', () => enterImmersive(btn.dataset.scaleEnter));
+  });
+  const closeBtn = el('immersiveClose');
+  if (closeBtn) closeBtn.addEventListener('click', exitImmersive);
+  const resetBtn = el('immersiveReset');
+  if (resetBtn) resetBtn.addEventListener('click', () => { if (immersiveKey) resetRig(st.views[immersiveKey]); });
+  window.addEventListener('keydown', e => { if (e.key === 'Escape' && immersiveKey) exitImmersive(); });
+
   const layer = document.getElementById('layerCosmic');
   if (layer) layer.addEventListener('toggle', () => { if (layer.open) ensureLoop(); });
   st.ready = true;
@@ -725,6 +858,7 @@ function drawAll(now) {
   const pU = frac(yearFrac(anchorMs) + sec * SCALE_SPEEDS.universeGyrPerSec / 13.8);
   const vu = v.universe;
   resizeView(vu);
+  applyRig(vu);
   updateUniverse(vu, pU);
   vu.renderer.render(vu.scene, vu.camera);
 
@@ -732,6 +866,7 @@ function drawAll(now) {
   const gPhi = TAU * frac(yearFrac(anchorMs) + sec * SCALE_SPEEDS.galaxyMyrPerSec / GALACTIC_MODEL.orbitalPeriodMyr);
   const vg = v.galaxy;
   resizeView(vg);
+  applyRig(vg);
   vg.galaxy.rotation.y = gPhi;
   vg.renderer.render(vg.scene, vg.camera);
 
@@ -740,6 +875,7 @@ function drawAll(now) {
   const simDate = new Date(simMs);
   const vs = v.solar;
   resizeView(vs);
+  applyRig(vs);
   const g = updateSolar(vs, simDate);
   vs.renderer.render(vs.scene, vs.camera);
 
@@ -761,7 +897,7 @@ function drawAll(now) {
 function frame(now) {
   st.rafId = 0;
   const layer = el('layerCosmic');
-  if (!layer || !layer.open) return;
+  if (!layer || (!layer.open && !immersiveKey)) return;
   const dt = st.lastFrame ? Math.min(200, Math.max(0, now - st.lastFrame)) : 0;
   st.lastFrame = now;
   if (!st.paused) st.elapsedMs += dt;
@@ -820,7 +956,14 @@ if (typeof window !== 'undefined') {
         canvases: ['scaleUniverseCanvas', 'scaleGalaxyCanvas', 'scaleSolarCanvas'].map(id => {
           const c = document.getElementById(id);
           return c ? [c.width, c.height] : null;
-        })
+        }),
+        rigs: st.views ? Object.fromEntries(Object.entries(st.views).map(([k, v]) => [k, v.rig ? {
+          az: +v.rig.az.toFixed(3), el: +v.rig.el.toFixed(3), dist: +v.rig.dist.toFixed(2),
+          tDist: +v.rig.tDist.toFixed(2),
+          defAz: +v.rig.def.az.toFixed(3), defEl: +v.rig.def.el.toFixed(3), defDist: +v.rig.def.dist.toFixed(2),
+          minDist: v.rig.minDist, maxDist: v.rig.maxDist
+        } : null])) : null,
+        immersive: immersiveKey
       };
     }
   };

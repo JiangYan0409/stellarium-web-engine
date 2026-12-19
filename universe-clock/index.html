@@ -9,7 +9,7 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308111d'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23d9c9a3' stroke-width='1.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23d9c9a3'/%3E%3C/svg%3E">
-<title>宇宙万象时钟 · V2.0.3 真实视角三尺度宇宙</title>
+<title>宇宙万象时钟 · V2.0.4 真实视角三尺度宇宙 · 可穿梭</title>
 <link rel="stylesheet" href="./styles.css">
 <style>
 /* V0.7 新增：引擎画布与状态覆盖层（沿用 V0.5 配色变量） */
@@ -80,7 +80,7 @@
 .cosmic-badge{display:inline-block;border:1px solid #3a5365;border-radius:99px;padding:2px 7px;font-size:10px;color:#b6c8d5;margin-left:6px}
 .cosmic-badge.model{border-color:#715c3e;color:#d9bd86}
 .cosmic-badge.schematic{border-color:#3f5c6d;color:#8fcbd2}
-/* V2.0.3 左右分栏 + 联动注解层 */
+/* V2.0.4 左右分栏 + 联动注解层 */
 .scene-layout{grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start}
 .scene-layout .sky-frame{height:clamp(460px,58vh,640px)}
 .annotation-rail{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -114,6 +114,17 @@
 .scale-canvas{display:block;width:100%;height:176px;background:#050d16;border-radius:8px}
 .scale-readout{margin-top:6px;font-size:10px;line-height:1.65;color:#aebfcd}
 .scale-clock{margin-top:2px;font-size:10px;line-height:1.6;color:var(--muted)}
+.scale-enter{margin-left:6px;font-size:10px;color:var(--gold2);background:none;border:1px solid #715c3e;border-radius:99px;padding:2px 8px;cursor:pointer;white-space:nowrap}
+.scale-enter:hover{background:#14283a}
+.scale-canvas{cursor:grab;touch-action:none}
+.scale-canvas:active{cursor:grabbing}
+.cosmic-immersive{position:fixed;inset:0;z-index:9999;background:#01030a;display:flex;flex-direction:column;padding:10px 12px 8px;box-sizing:border-box}
+.cosmic-immersive[hidden]{display:none}
+.immersive-top{display:flex;align-items:center;gap:10px;padding:2px 2px 8px;color:var(--gold2);font-size:13px;letter-spacing:.02em}
+.immersive-actions{margin-left:auto;display:flex;gap:8px}
+.immersive-stage{flex:1;min-height:0;position:relative;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#01030a}
+.immersive-stage .scale-canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:0}
+.immersive-hint{text-align:center;font-size:11px;color:var(--muted);padding-top:6px}
 .scene-time{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:#0b1a29}
 .scene-time-head{display:flex;justify-content:space-between;gap:8px;font-size:10px;color:var(--muted)}
 .scene-time-head b{color:var(--gold2);font-weight:500;font-variant-numeric:tabular-nums}
@@ -469,23 +480,23 @@
     <div class="layer-body">
       <div class="scale-stack" id="cosmicScales">
         <section class="scale-card" id="scaleUniverse">
-          <div class="scale-head"><span class="scale-title">① 宇宙级别</span><span class="scale-sub">三维星系深场 · 模型示意</span></div>
+          <div class="scale-head"><span class="scale-title">① 宇宙级别</span><span class="scale-sub">三维星系深场 · 模型示意</span><button class="scale-enter" data-scale-enter="universe" type="button" title="进入全屏沉浸视角">⤢ 进入</button></div>
           <div class="scale-stage"><canvas class="scale-canvas" id="scaleUniverseCanvas" aria-label="宇宙级别：三维星系深场"></canvas></div>
           <div class="scale-readout" id="scaleUniverseReadout">推演准备中…</div>
         </section>
         <section class="scale-card" id="scaleGalaxy">
-          <div class="scale-head"><span class="scale-title">② 银河系级别</span><span class="scale-sub">三维银河 · 太阳绕银心</span></div>
+          <div class="scale-head"><span class="scale-title">② 银河系级别</span><span class="scale-sub">三维银河 · 太阳绕银心</span><button class="scale-enter" data-scale-enter="galaxy" type="button" title="进入全屏沉浸视角">⤢ 进入</button></div>
           <div class="scale-stage"><canvas class="scale-canvas" id="scaleGalaxyCanvas" aria-label="银河系级别：三维银河与太阳轨道"></canvas></div>
           <div class="scale-readout" id="scaleGalaxyReadout">推演准备中…</div>
         </section>
         <section class="scale-card" id="scaleSolar">
-          <div class="scale-head"><span class="scale-title">③ 太阳系级别</span><span class="scale-sub">三维七政 + 地球 · 真实历表推演</span></div>
+          <div class="scale-head"><span class="scale-title">③ 太阳系级别</span><span class="scale-sub">三维七政 + 地球 · 真实历表推演</span><button class="scale-enter" data-scale-enter="solar" type="button" title="进入全屏沉浸视角">⤢ 进入</button></div>
           <div class="scale-stage"><canvas class="scale-canvas" id="scaleSolarCanvas" aria-label="太阳系级别：三维七政与地球"></canvas></div>
           <div class="scale-readout" id="scaleSolarReadout">推演准备中…</div>
         </section>
         <div class="scale-clock" id="scaleClock">推演进行中 · 跟随全局时间</div>
       </div>
-      <div class="curve-note" id="cosmicNote">三尺度运转由全局时间（现实时刻或探索时刻）起步推演：太阳系级别用 Astronomy Engine 真实历表按推演时刻计算（七政：日、月与水金火木土，另标地球；轨道半径为示意压缩）；银河系级别为常用银河参数模型（距银心约 8 kpc、绕银心周期约 230 Myr）；宇宙级别为哈勃膨胀示意。为便于观察，画面按各自示意加速运行并明确标注；尺寸非等比，非实时测量。</div>
+      <div class="curve-note" id="cosmicNote">三个场景均可拖拽旋转、滚轮/双指放大缩小、双击重置视角；点击「⤢ 进入」可全屏进入该空间自由穿梭。三尺度运转由全局时间（现实时刻或探索时刻）起步推演：太阳系级别用 Astronomy Engine 真实历表按推演时刻计算（七政：日、月与水金火木土，另标地球；轨道半径为示意压缩）；银河系级别为常用银河参数模型（距银心约 8 kpc、绕银心周期约 230 Myr）；宇宙级别为哈勃膨胀示意。为便于观察，画面按各自示意加速运行并明确标注；尺寸非等比，非实时测量。</div>
     </div>
   </details>
 
@@ -532,7 +543,19 @@
     </div>
   </details>
 </aside></div>
-<div class="footer">宇宙万象时钟 · V2.0.3 · 七政三尺度运转 · 宽域时间滑块 · 日地月↔节气四时↔星空同步</div>
+<div class="footer">宇宙万象时钟 · V2.0.4 · 三尺度三维穿梭 · 宽域时间滑块 · 日地月↔节气四时↔星空同步</div>
+
+<div class="cosmic-immersive" id="cosmicImmersive" hidden>
+  <div class="immersive-top">
+    <span id="immersiveTitle">沉浸视角</span>
+    <div class="immersive-actions">
+      <button class="small" id="immersiveReset" type="button">重置视角</button>
+      <button class="small" id="immersiveClose" type="button">退出沉浸</button>
+    </div>
+  </div>
+  <div class="immersive-stage" id="immersiveStage"></div>
+  <div class="immersive-hint">拖动旋转视角 · 滚轮或双指放大缩小（滚轮向前可“钻入”内部穿梭）· 双击重置视角 · Esc 退出</div>
+</div>
 </div>
 <div class="toast" id="toast"></div>
 <div class="stale-notice" id="staleNotice" style="display:none">
@@ -546,7 +569,7 @@
 <!-- 版本错配自检：脚本带 ?v= 版本参数绕过缓存；若 2.5s 后新脚本未报告加载，
      说明浏览器仍在使用旧缓存脚本（页面新、脚本旧的错配会导致交互全部失效），给出明确提示。 -->
 <script>
-  window.__UC_EXPECT_VERSION = '2.0.3';
+  window.__UC_EXPECT_VERSION = '2.0.4';
   setTimeout(function () {
     if (window.__UC_LOADED_VERSION !== window.__UC_EXPECT_VERSION) {
       var b = document.getElementById('staleNotice');
@@ -556,5 +579,5 @@
 </script>
 <script src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
 <script src="./public/vendor/three.min.js"></script>
-<script type="module" src="./src/main.js?v=2.0.3"></script>
+<script type="module" src="./src/main.js?v=2.0.4"></script>
 </body></html>

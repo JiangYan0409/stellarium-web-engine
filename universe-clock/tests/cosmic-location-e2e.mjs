@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 
-// V2.0.3 宇宙尺度层：三尺度真实视角（WebGL / Three.js）
+// V2.0.4 宇宙尺度层：三尺度真实视角（WebGL / Three.js）
 // ① 宇宙级别：三维星系深场 ② 银河系级别：三维旋臂星系 + 太阳绕银心 ③ 太阳系级别：三维七政 + 地球（真实历表）
 // 跟随全局时间起步并随现实时钟持续运转；暂停全局时间则推演冻结。
 const browser = await chromium.launch({
@@ -27,7 +27,7 @@ await page.addInitScript(() => {
   });
 });
 await page.goto('http://127.0.0.1:8080/', { waitUntil: 'domcontentloaded' });
-await page.waitForFunction(() => window.__UC_LOADED_VERSION === '2.0.3', { timeout: 30000 });
+await page.waitForFunction(() => window.__UC_LOADED_VERSION === '2.0.4', { timeout: 30000 });
 await page.waitForFunction(() => !!window.__stel, { timeout: 40000 });
 await page.waitForTimeout(800);
 
@@ -144,6 +144,100 @@ await page.waitForTimeout(700);
 const p4 = await snap();
 check('继续后推演恢复', JSON.stringify(p3.snapshot.planets) !== JSON.stringify(p4.snapshot.planets) || p3.snapshot.galaxyAngle !== p4.snapshot.galaxyAngle,
   `${p3.snapshot.galaxyAngle.toFixed(3)} → ${p4.snapshot.galaxyAngle.toFixed(3)}`);
+
+console.log('\n=== 放大缩小与进入空间（穿梭）===');
+await page.locator('#scaleGalaxyCanvas').scrollIntoViewIfNeeded();
+await page.waitForTimeout(250);
+const rig0 = (await snap()).snapshot.rigs;
+check('三景相机均具备缩放边界（可拉近进入内部、可拉远）',
+  ['universe', 'galaxy', 'solar'].every(k => rig0[k] && rig0[k].minDist > 0 && rig0[k].maxDist > rig0[k].minDist),
+  Object.keys(rig0).map(k => `${k}:${rig0[k].minDist}..${rig0[k].maxDist}`).join(' '));
+
+// 拖拽旋转
+const gb = await page.locator('#scaleGalaxyCanvas').boundingBox();
+await page.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2);
+await page.mouse.down();
+await page.mouse.move(gb.x + gb.width / 2 + 60, gb.y + gb.height / 2 + 20, { steps: 6 });
+await page.mouse.up();
+await page.waitForTimeout(500);
+const rig1 = (await snap()).snapshot.rigs;
+check('拖拽可旋转视角（方位与仰角随之变化）',
+  rig1.galaxy.az !== rig0.galaxy.az && rig1.galaxy.el !== rig0.galaxy.el,
+  `az ${rig0.galaxy.az}→${rig1.galaxy.az}, el ${rig0.galaxy.el}→${rig1.galaxy.el}`);
+
+// 滚轮放大（拉近 → 进入空间）
+await page.locator('#scaleSolarCanvas').scrollIntoViewIfNeeded();
+await page.waitForTimeout(200);
+const sb = await page.locator('#scaleSolarCanvas').boundingBox();
+await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+await page.mouse.wheel(0, -400);
+await page.waitForTimeout(650);
+const rig2 = (await snap()).snapshot.rigs;
+check('滚轮向前放大（相机距离减小、向空间内部拉近）',
+  rig2.solar.tDist < rig1.solar.tDist && rig2.solar.dist < rig1.solar.dist,
+  `${rig1.solar.dist} → ${rig2.solar.dist}`);
+// 滚轮缩小（拉远）
+await page.mouse.wheel(0, 900);
+await page.waitForTimeout(650);
+const rig3 = (await snap()).snapshot.rigs;
+check('滚轮向后缩小（相机拉远）', rig3.solar.tDist > rig2.solar.tDist, `${rig2.solar.tDist} → ${rig3.solar.tDist}`);
+check('缩放被钳制在边界内（不会失控穿出）',
+  rig3.solar.tDist <= rig3.solar.maxDist && rig3.solar.tDist >= rig3.solar.minDist,
+  `${rig3.solar.tDist} ∈ [${rig3.solar.minDist}, ${rig3.solar.maxDist}]`);
+
+// 双击重置视角
+await page.mouse.dblclick(sb.x + sb.width / 2, sb.y + sb.height / 2);
+await page.waitForTimeout(500);
+const rig4 = (await snap()).snapshot.rigs;
+check('双击重置视角（恢复默认机位）',
+  Math.abs(rig4.solar.tDist - rig4.solar.defDist) < 0.05 && Math.abs(rig4.solar.az - rig4.solar.defAz) < 0.01,
+  `tDist ${rig4.solar.tDist} vs ${rig4.solar.defDist}`);
+
+// 进入全屏沉浸
+await page.click('[data-scale-enter="solar"]');
+await page.waitForTimeout(900);
+const imm = await page.evaluate(() => {
+  const r = document.getElementById('scaleSolarCanvas').getBoundingClientRect();
+  return {
+    overlayShown: !document.getElementById('cosmicImmersive').hidden,
+    title: document.getElementById('immersiveTitle').textContent,
+    inStage: !!document.querySelector('#immersiveStage #scaleSolarCanvas'),
+    box: { w: Math.round(r.width), h: Math.round(r.height) },
+    vw: window.innerWidth, vh: window.innerHeight,
+    immersive: window.__cosmicScales.snapshot().immersive,
+    rigDist: window.__cosmicScales.snapshot().rigs.solar.dist
+  };
+});
+check('点击「进入」把该场景放大为全屏沉浸视角',
+  imm.overlayShown && imm.inStage && imm.immersive === 'solar' && /太阳系/.test(imm.title), imm.title);
+check('沉浸画布撑满全屏（已进入该空间）',
+  imm.box.w >= imm.vw - 60 && imm.box.h >= imm.vh - 140, `${imm.box.w}×${imm.box.h} / 视口 ${imm.vw}×${imm.vh}`);
+const rigImm0 = (await snap()).snapshot.rigs;
+const ib = await page.locator('#scaleSolarCanvas').boundingBox();
+await page.mouse.move(ib.x + ib.width / 2, ib.y + ib.height / 2);
+await page.mouse.wheel(0, -600);
+await page.waitForTimeout(650);
+const rigImm1 = (await snap()).snapshot.rigs;
+check('沉浸中可继续放大向内部穿梭', rigImm1.solar.tDist < rigImm0.solar.tDist, `${rigImm0.solar.dist} → ${rigImm1.solar.dist}`);
+// 沉浸内拖拽旋转（自由穿行观察）
+await page.mouse.move(ib.x + ib.width / 2, ib.y + ib.height / 2);
+await page.mouse.down();
+await page.mouse.move(ib.x + ib.width / 2 + 90, ib.y + ib.height / 2 - 30, { steps: 6 });
+await page.mouse.up();
+await page.waitForTimeout(500);
+const rigImm2 = (await snap()).snapshot.rigs;
+check('沉浸中可拖拽自由旋转视角', rigImm2.solar.az !== rigImm1.solar.az && rigImm2.solar.el !== rigImm1.solar.el,
+  `az ${rigImm1.solar.az}→${rigImm2.solar.az}`);
+
+// 退出沉浸
+await page.keyboard.press('Escape');
+await page.waitForTimeout(450);
+const back = await page.evaluate(() => ({
+  hidden: document.getElementById('cosmicImmersive').hidden,
+  backInCard: !!document.querySelector('#scaleSolar .scale-stage #scaleSolarCanvas'),
+  immersive: window.__cosmicScales.snapshot().immersive
+}));
+check('Esc 退出沉浸并回到卡片', back.hidden && back.backInCard && back.immersive === null, JSON.stringify(back));
 
 check('无 JS 错误', errors.length === 0, String(errors.length));
 await browser.close();
