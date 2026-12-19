@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 
-// V2.1.0 宇宙尺度层：三尺度真实视角（WebGL / Three.js）
+// V2.2.0 宇宙尺度层：三尺度真实视角（WebGL / Three.js）
 // ① 宇宙级别：三维星系深场 ② 银河系级别：三维旋臂星系 + 太阳绕银心 ③ 太阳系级别：三维七政 + 地球（真实历表）
 // 跟随全局时间起步并随现实时钟持续运转；暂停全局时间则推演冻结。
 const browser = await chromium.launch({
@@ -27,7 +27,7 @@ await page.addInitScript(() => {
   });
 });
 await page.goto('http://127.0.0.1:8080/', { waitUntil: 'domcontentloaded' });
-await page.waitForFunction(() => window.__UC_LOADED_VERSION === '2.1.0', { timeout: 30000 });
+await page.waitForFunction(() => window.__UC_LOADED_VERSION === '2.2.0', { timeout: 30000 });
 await page.waitForFunction(() => !!window.__stel, { timeout: 40000 });
 await page.waitForTimeout(800);
 
@@ -323,6 +323,84 @@ const f3 = await page.evaluate(() => ({
 check('点击太阳聚焦并显示太阳数据', f3.focus === 'Sun' && /太阳/.test(f3.card) && /1,392,700 km/.test(f3.card), f3.card.slice(0, 40));
 await page.click('#solarFocusReset');
 await page.waitForTimeout(400);
+
+console.log('\n=== 银河系优化：棒旋结构、视角切换与聚焦 ===');
+await page.locator('#scaleGalaxyCanvas').scrollIntoViewIfNeeded();
+await page.waitForTimeout(400);
+const g0 = await snap();
+check('银河系为棒旋结构（旋臂/银棒/核球/电离氢区/球状星团）',
+  g0.snapshot.galaxyStats && g0.snapshot.galaxyStats.stars >= 5000 && g0.snapshot.galaxyStats.armStars >= 2500
+  && g0.snapshot.galaxyStats.bar >= 1200 && g0.snapshot.galaxyStats.bulge >= 1000
+  && g0.snapshot.galaxyStats.hii >= 20 && g0.snapshot.galaxyStats.clusters >= 60,
+  JSON.stringify(g0.snapshot.galaxyStats));
+check('四条主旋臂均有名称标注',
+  (g0.snapshot.galaxyArmLabels || []).join('|') === '英仙臂|盾牌-半人马臂|人马臂|矩尺臂',
+  (g0.snapshot.galaxyArmLabels || []).join('|'));
+check('视角按钮默认斜视', /斜视/.test(await page.locator('#galaxyViewToggle').textContent()) && g0.snapshot.galaxyView === '斜视', g0.snapshot.galaxyView);
+
+await page.click('#galaxyViewToggle');
+await page.waitForTimeout(2400);
+const gTop = await snap();
+check('视角切到俯视（相机仰角明显抬高）', gTop.snapshot.galaxyView === '俯视' && gTop.snapshot.rigs.galaxy.el > 1.1, `el=${gTop.snapshot.rigs.galaxy.el}`);
+await page.click('#galaxyViewToggle');
+await page.waitForTimeout(2600);
+const gSide = await snap();
+check('视角切到侧视（相机降到银盘面附近看薄盘）', gSide.snapshot.galaxyView === '侧视' && gSide.snapshot.rigs.galaxy.el < 0.25, `el=${gSide.snapshot.rigs.galaxy.el}`);
+await page.click('#galaxyViewToggle');
+await page.waitForTimeout(2200);
+const gBack = await snap();
+check('视角循环回斜视', gBack.snapshot.galaxyView === '斜视' && Math.abs(gBack.snapshot.rigs.galaxy.el - 0.562) < 0.12, `el=${gBack.snapshot.rigs.galaxy.el}`);
+
+// 点击太阳系标记聚焦
+const gsun = await page.evaluate(() => window.__cosmicScales.project('galaxySun'));
+await page.mouse.click(gsun.x, gsun.y);
+await page.waitForTimeout(900);
+const gf1 = await page.evaluate(() => ({
+  focus: window.__cosmicScales.snapshot().galaxyFocus,
+  cardHidden: document.getElementById('galaxyFocusCard').hidden,
+  card: document.getElementById('galaxyFocusCard').textContent,
+  resetHidden: document.getElementById('galaxyFocusReset').hidden,
+  rig: window.__cosmicScales.snapshot().rigs.galaxy
+}));
+check('点击太阳系标记聚焦（拉近到猎户臂局部）',
+  gf1.focus === 'sun' && gf1.cardHidden === false && gf1.resetHidden === false && gf1.rig.tDist < 6,
+  `focus=${gf1.focus} tDist=${gf1.rig.tDist}`);
+check('太阳系信息卡含银心距/绕行速度/周期/猎户臂',
+  /猎户臂/.test(gf1.card) && /8\.0 kpc/.test(gf1.card) && /220 km\/s/.test(gf1.card) && /2\.3 亿年/.test(gf1.card), gf1.card.slice(0, 80));
+await page.click('#galaxyFocusReset');
+await page.waitForTimeout(2000);
+const gf2 = await page.evaluate(() => ({
+  focus: window.__cosmicScales.snapshot().galaxyFocus,
+  cardHidden: document.getElementById('galaxyFocusCard').hidden,
+  rig: window.__cosmicScales.snapshot().rigs.galaxy
+}));
+check('「返回全景」退出银河聚焦并恢复斜视全景',
+  gf2.focus === null && gf2.cardHidden === true && Math.abs(gf2.rig.tDist - 31.9) < 0.6, `tDist=${gf2.rig.tDist}`);
+
+// 点击银心聚焦
+const gcore = await page.evaluate(() => window.__cosmicScales.project('galaxyCore'));
+await page.mouse.click(gcore.x, gcore.y);
+await page.waitForTimeout(1000);
+const gf3 = await page.evaluate(() => ({
+  focus: window.__cosmicScales.snapshot().galaxyFocus,
+  card: document.getElementById('galaxyFocusCard').textContent,
+  rig: window.__cosmicScales.snapshot().rigs.galaxy
+}));
+check('点击银心聚焦并显示人马座 A* 数据',
+  gf3.focus === 'core' && /人马座 A\*/.test(gf3.card) && /430 万/.test(gf3.card) && Math.abs(gf3.rig.tDist - 13) < 0.5,
+  gf3.card.slice(0, 56));
+// 点击星系其他区域 → 银河系总览数据
+const gbBox = await page.locator('#scaleGalaxyCanvas').boundingBox();
+await page.mouse.click(gbBox.x + 24, gbBox.y + 22);
+await page.waitForTimeout(800);
+const gf4 = await page.evaluate(() => ({
+  focus: window.__cosmicScales.snapshot().galaxyFocus,
+  card: document.getElementById('galaxyFocusCard').textContent
+}));
+check('点击星系区域显示银河系总览数据',
+  gf4.focus === 'milkyway' && /10 万光年/.test(gf4.card) && /1000–4000 亿/.test(gf4.card), gf4.card.slice(0, 60));
+await page.click('#galaxyFocusReset');
+await page.waitForTimeout(500);
 
 check('无 JS 错误', errors.length === 0, String(errors.length));
 await browser.close();
