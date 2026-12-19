@@ -1,11 +1,16 @@
-// V2.0.4 宇宙尺度层：三尺度真实视角（WebGL / Three.js）
+// V2.1.0 宇宙尺度层：三尺度真实视角（WebGL / Three.js）
 // ① 宇宙级别：三维星系深场与宇宙膨胀（示意）
 // ② 银河系级别：三维旋臂星系（粒子/星云/核球辉光）+ 太阳绕银心（模型推演）
-// ③ 太阳系级别：三维七政（日、月、水金火木土）+ 地球，位置取自真实历表并受太阳光照
+// ③ 太阳系级别：完整太阳系（八大行星 + 冥王星、主要卫星、小行星带、柯伊伯带、哈雷彗星），
+//    行星位置取自真实历表（HelioVector）；椭圆轨道/轴倾角/自转/两档尺度；可点击聚焦并看真实数据
 // 三景仍以全局时间（现实时刻或探索时刻）为推演起点，随现实时钟持续运转；
 // 界面明示各尺度示意加速；暂停全局时间则推演冻结。银河/宇宙为模型示意，不冒充实测。
 
-import { GALACTIC_MODEL } from './cosmic-location.js?v=2.0.4';
+import { GALACTIC_MODEL } from './cosmic-location.js?v=2.1.0';
+import {
+  PLANETS, MOONS, SOLAR_SCALE_MODES, COMET,
+  orbitSamplesAU, cometOrbitSamplesAU, cometPositionAU, toScene, bodyFacts, AU_KM as AU_KM_SS
+} from './solar-system.js?v=2.1.0';
 
 const TAU = Math.PI * 2;
 const RAD = Math.PI / 180;
@@ -24,16 +29,7 @@ const frac = x => ((x % 1) + 1) % 1;
 const yearFrac = ms => frac(ms / YEAR_MS);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
-// 七政（日月五星）+ 地球：真实黄经位置；轨道半径按示意压缩，否则外行星画不进一屏。
-const SOLAR_BODIES = [
-  { key: 'Mercury', name: '水星', a: 0.387, r: 0.22, seed: 11 },
-  { key: 'Venus', name: '金星', a: 0.723, r: 0.38, seed: 23 },
-  { key: 'Earth', name: '地球', a: 1.0, r: 0.42, seed: 37 },
-  { key: 'Mars', name: '火星', a: 1.524, r: 0.30, seed: 53 },
-  { key: 'Jupiter', name: '木星', a: 5.203, r: 1.15, seed: 71 },
-  { key: 'Saturn', name: '土星', a: 9.537, r: 0.95, seed: 89 }
-];
-SOLAR_BODIES.forEach(p => { p.orbit = 11 * Math.pow(p.a, 0.45); });
+// 太阳系天体数据（轨道要素/物理参数/卫星/尺度模式）见 ./solar-system.js
 
 // ---------- 小工具 ----------
 function rng(seed) {
@@ -193,6 +189,34 @@ function planetTexture(kind) {
       g.addColorStop(0, '#d2b884'); g.addColorStop(0.5, '#ecdcb3'); g.addColorStop(1, '#c7a975');
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
       for (let i = 0; i < 28; i++) blob(ctx, rnd() * W, rnd() * H, 16 + rnd() * 30, 5 + rnd() * 9, i % 2 ? '#fff0cc' : '#a88b58', 0.35);
+    } else if (kind === 'uranus') {
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#a9e6ea'); g.addColorStop(0.5, '#8fd8e0'); g.addColorStop(1, '#7cc9d4');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      for (let y = 0; y < H; y += 5) {
+        ctx.globalAlpha = 0.16 + rnd() * 0.18;
+        ctx.fillStyle = rnd() > 0.5 ? '#d6f4f6' : '#6fb9c6';
+        ctx.fillRect(0, y, W, 3);
+      }
+      ctx.globalAlpha = 1;
+      for (let i = 0; i < 10; i++) blob(ctx, rnd() * W, rnd() * H, 14 + rnd() * 20, 3 + rnd() * 4, '#e6fbfc', 0.2);
+    } else if (kind === 'neptune') {
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#3a63c4'); g.addColorStop(0.5, '#2a4fb0'); g.addColorStop(1, '#223f92');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      for (let y = 0; y < H; y += 4) {
+        ctx.globalAlpha = 0.2 + rnd() * 0.22;
+        ctx.fillStyle = rnd() > 0.5 ? '#6f96e8' : '#1c357c';
+        ctx.fillRect(0, y, W, 3);
+      }
+      ctx.globalAlpha = 1;
+      blob(ctx, W * 0.62, H * 0.6, 18, 9, '#16296b', 0.85);
+      for (let i = 0; i < 8; i++) blob(ctx, rnd() * W, H * 0.35 + rnd() * H * 0.2, 14 + rnd() * 16, 2 + rnd() * 2, '#e8f1ff', 0.35);
+    } else if (kind === 'pluto') {
+      ctx.fillStyle = '#b09a80'; ctx.fillRect(0, 0, W, H);
+      for (let i = 0; i < 22; i++) blob(ctx, rnd() * W, rnd() * H, 10 + rnd() * 22, 6 + rnd() * 10, i % 2 ? '#8a6f58' : '#cbb99e', 0.42);
+      blob(ctx, W * 0.55, H * 0.58, 26, 16, '#ecdfcc', 0.75);
+      blob(ctx, W * 0.46, H * 0.66, 12, 8, '#d9c7a9', 0.6);
     } else {
       // 水星 / 月球：灰岩 + 环形山
       const base = kind === 'moon' ? '#a9a9a6' : '#8e8b85';
@@ -232,8 +256,17 @@ function labelSprite(text, fontPx = 26, worldScale = 1, color = '#d7e8f5') {
   const sp = new THREE.Sprite(mat);
   const k = 0.055 * worldScale;
   sp.scale.set(w * k, h * k, 1);
+  sp.userData.baseScale = { x: w * k, y: h * k };
   sp.renderOrder = 10;
   return sp;
+}
+
+// 让标签在屏幕上维持相对稳定的视觉占比（随相机距离缩放），近看不会糊满屏、远看不会缩成点
+function fitLabel(sp, dist, frac) {
+  if (!sp || !sp.userData || !sp.userData.baseScale) return;
+  const targetH = 2 * Math.tan(21 * RAD) * Math.max(0.05, dist) * frac;
+  const f = Math.max(0.03, Math.min(14, targetH / sp.userData.baseScale.y));
+  sp.scale.set(sp.userData.baseScale.x * f, sp.userData.baseScale.y * f, 1);
 }
 
 function makeStarfield(count, rMin, rMax, size, seed = 1234, gain = 1) {
@@ -291,7 +324,7 @@ function makeRig(v, { minDist, maxDist, minEl = -1.35, maxEl = 1.35 }) {
   const dist = Math.hypot(p.x, p.y, p.z) || 1;
   const az = Math.atan2(p.x, p.z);
   const el = Math.asin(Math.max(-1, Math.min(1, p.y / dist)));
-  v.rig = { az, el, dist, tAz: az, tEl: el, tDist: dist, def: { az, el, dist }, minDist, maxDist, minEl, maxEl };
+  v.rig = { az, el, dist, tAz: az, tEl: el, tDist: dist, def: { az, el, dist }, minDist, maxDist, minEl, maxEl, target: new THREE.Vector3(0, 0, 0) };
   return v.rig;
 }
 
@@ -303,14 +336,16 @@ function applyRig(v) {
   r.el += (r.tEl - r.el) * 0.16;
   r.dist += (r.tDist - r.dist) * 0.16;
   const ce = Math.cos(r.el);
-  v.camera.position.set(r.dist * ce * Math.sin(r.az), r.dist * Math.sin(r.el), r.dist * ce * Math.cos(r.az));
-  v.camera.lookAt(0, 0, 0);
+  const t = r.target || ZERO3;
+  v.camera.position.set(t.x + r.dist * ce * Math.sin(r.az), t.y + r.dist * Math.sin(r.el), t.z + r.dist * ce * Math.cos(r.az));
+  v.camera.lookAt(t.x, t.y, t.z);
   v.camera.updateMatrixWorld();
 }
 
 function resetRig(v) {
   const r = v.rig;
   if (!r) return;
+  if (v.focusKey) clearSolarFocus(v);
   r.az = r.tAz = r.def.az;
   r.el = r.tEl = r.def.el;
   r.dist = r.tDist = r.def.dist;
@@ -370,7 +405,7 @@ let immersiveKey = null;
 const IMMERSIVE_TITLES = {
   universe: '① 宇宙级别 · 三维星系深场（模型示意）',
   galaxy: '② 银河系级别 · 三维银河与太阳轨道（模型参数）',
-  solar: '③ 太阳系级别 · 七政与地球（真实历表）'
+  solar: '③ 太阳系级别 · 完整太阳系（真实历表）'
 };
 
 function enterImmersive(key) {
@@ -385,6 +420,10 @@ function enterImmersive(key) {
   document.body.classList.add('immersive-open');
   const t = el('immersiveTitle');
   if (t) t.textContent = IMMERSIVE_TITLES[key] || '沉浸视角';
+  if (key === 'solar' && v.focusKey) {
+    const fb = v.bodies.find(b => b.def.key === v.focusKey);
+    if (t) t.textContent = `③ 太阳系级别 · 聚焦 ${v.focusKey === 'Sun' ? '太阳' : (fb ? fb.def.name : v.focusKey)}`;
+  }
   // 进入时保持当前机位，确保整个场景先完整可见；之后由用户自由缩放穿梭
   ensureLoop();
   return true;
@@ -404,118 +443,453 @@ function exitImmersive() {
   return true;
 }
 
-// ---------- ① 太阳系：三维七政 + 地球 ----------
+// ---------- ① 太阳系：完整太阳系（八大行星 + 冥王星 + 卫星 + 小行星带 + 柯伊伯带 + 哈雷彗星） ----------
+const SOLAR_BELT_PALETTE = ['#9a8f82', '#b3a796', '#7f766c', '#c9bda9'];
+const SOLAR_KUIPER_PALETTE = ['#9fb8cc', '#c7d6e2', '#8aa4b8', '#b7c8d6'];
+const ZERO3 = new THREE.Vector3(0, 0, 0);
+
+function makeBelt(count, aMin, aMax, thick, seed, palette, sizes) {
+  const rnd = rng(seed);
+  const dirs = new Float32Array(count * 3);
+  const radiiAU = new Float32Array(count);
+  const pos = new Float32Array(count * 3);
+  const col = new Float32Array(count * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    const a = aMin + (aMax - aMin) * Math.pow(rnd(), 0.85);
+    const th = rnd() * TAU;
+    const y = (rnd() - 0.5) * thick * (0.5 + rnd());
+    const x = Math.cos(th) * a, z = Math.sin(th) * a;
+    const r = Math.hypot(x, y, z) || 1;
+    dirs[i * 3] = x / r; dirs[i * 3 + 1] = y / r; dirs[i * 3 + 2] = z / r;
+    radiiAU[i] = r;
+    c.set(palette[(rnd() * palette.length) | 0]);
+    const b = 0.55 + rnd() * 0.45;
+    col[i * 3] = c.r * b; col[i * 3 + 1] = c.g * b; col[i * 3 + 2] = c.b * b;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const mat = new THREE.PointsMaterial({
+    size: sizes.comp, map: starTexture(), transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, vertexColors: true, sizeAttenuation: true, opacity: 0.9
+  });
+  const points = new THREE.Points(geo, mat);
+  points.userData = { dirs, radiiAU, sizes };
+  return points;
+}
+
+function scaleBelt(points, mode) {
+  if (!points) return;
+  const S = SOLAR_SCALE_MODES[mode];
+  const pos = points.geometry.attributes.position;
+  const { dirs, radiiAU, sizes } = points.userData;
+  for (let i = 0; i < radiiAU.length; i++) {
+    const r = S.rAU(radiiAU[i]);
+    pos.array[i * 3] = dirs[i * 3] * r;
+    pos.array[i * 3 + 1] = dirs[i * 3 + 1] * r;
+    pos.array[i * 3 + 2] = dirs[i * 3 + 2] * r;
+  }
+  pos.needsUpdate = true;
+  points.material.size = mode === 'true' ? sizes.true : sizes.comp;
+}
+
+function buildSolarOrbits(v, mode) {
+  while (v.orbits.children.length) {
+    const ch = v.orbits.children.pop();
+    if (ch.geometry) ch.geometry.dispose();
+    if (ch.material) ch.material.dispose();
+  }
+  const addLine = (samples, color, opacity) => {
+    const pts = samples.map(p => {
+      const sp = toScene(p, mode);
+      return new THREE.Vector3(sp.x, sp.y, sp.z);
+    });
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({ color, transparent: true, opacity })
+    );
+    v.orbits.add(line);
+    return line;
+  };
+  for (const def of PLANETS) {
+    const isEarth = def.key === 'Earth';
+    const isPluto = def.key === 'Pluto';
+    addLine(orbitSamplesAU(def, 160), isEarth ? 0x6fa7c8 : (isPluto ? 0x4d5a6b : 0x3f5f7a), isEarth ? 0.62 : (isPluto ? 0.38 : 0.34));
+  }
+  v.comet.orbitLine = addLine(cometOrbitSamplesAU(240), 0x7fb4d8, 0.28);
+}
+
 function buildSolar(canvas) {
   const renderer = makeRenderer(canvas);
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(42, 2, 0.1, 500);
-  camera.position.set(0, 27, 49);
+  const camera = new THREE.PerspectiveCamera(42, 2, 0.06, 2600);
+  camera.position.set(0, 42, 88);
   camera.lookAt(0, 0, 0);
 
-  scene.add(makeStarfield(900, 90, 210, 0.55, 2024, 0.9));
+  scene.add(makeStarfield(1100, 160, 420, 0.9, 2024, 0.9));
   scene.add(new THREE.AmbientLight(0x4a5c70, 0.85));
-  const sunLight = new THREE.PointLight(0xfff0d4, 2.1, 0);
+  const sunLight = new THREE.PointLight(0xfff0d4, 2.1, 0, 0);
   scene.add(sunLight);
 
-  // 太阳：亮核 + 双层辉光
-  const sun = new THREE.Mesh(
-    new THREE.SphereGeometry(2.6, 40, 28),
-    new THREE.MeshBasicMaterial({ color: 0xffd98c })
-  );
-  scene.add(sun);
+  // 太阳（几何按单位半径，比例随尺度模式调整）
+  const sunGrp = new THREE.Group();
+  const sunMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), new THREE.MeshBasicMaterial({ color: 0xffd98c }));
+  sunGrp.add(sunMesh);
   const gt = glowTexture(true);
   const glowA = new THREE.Sprite(new THREE.SpriteMaterial({
     map: gt, color: 0xffe3a8, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.95
   }));
-  glowA.scale.set(17, 17, 1); scene.add(glowA);
   const glowB = new THREE.Sprite(new THREE.SpriteMaterial({
     map: gt, color: 0xffc97a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.42
   }));
-  glowB.scale.set(40, 40, 1); scene.add(glowB);
+  sunGrp.add(glowA); sunGrp.add(glowB);
+  scene.add(sunGrp);
   const sunLabel = labelSprite('太阳', 26, 0.8, '#ffe9bd');
-  sunLabel.position.set(0, -4.2, 0);
   scene.add(sunLabel);
 
-  // 轨道线（压缩显示半径）
-  for (const p of SOLAR_BODIES) {
-    const pts = [];
-    const N = 180;
-    for (let i = 0; i <= N; i++) {
-      const a = i / N * TAU;
-      pts.push(new THREE.Vector3(Math.cos(a) * p.orbit, 0, Math.sin(a) * p.orbit));
-    }
-    const line = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(pts),
-      new THREE.LineBasicMaterial({ color: 0x4a6a82, transparent: true, opacity: p.key === 'Earth' ? 0.55 : 0.32 })
-    );
-    scene.add(line);
-  }
+  // 轨道线容器
+  const orbits = new THREE.Group();
+  scene.add(orbits);
+
+  // 小行星带（2.06–3.3 AU）与柯伊伯带（32–50 AU）
+  const belt = makeBelt(1700, 2.06, 3.3, 0.22, 771, SOLAR_BELT_PALETTE, { comp: 0.27, true: 0.42 });
+  const kuiper = makeBelt(1500, 32, 50, 3.2, 442, SOLAR_KUIPER_PALETTE, { comp: 0.32, true: 0.62 });
+  scene.add(belt); scene.add(kuiper);
 
   // 行星
   const bodies = [];
-  SOLAR_BODIES.forEach((p, idx) => {
+  const pickables = [];
+  PLANETS.forEach((def, idx) => {
     const grp = new THREE.Group();
+    const vis = new THREE.Group();
+    const tilt = new THREE.Group();
     const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(p.r, 30, 22),
-      new THREE.MeshStandardMaterial({ map: planetTexture(p.key.toLowerCase()), roughness: 0.95, metalness: 0 })
+      new THREE.SphereGeometry(1, 32, 24),
+      new THREE.MeshStandardMaterial({ map: planetTexture(def.key.toLowerCase()), roughness: 0.95, metalness: 0 })
     );
-    grp.add(mesh);
-    const lbl = labelSprite(p.name, 21, 0.68, '#d4e4f0');
-    lbl.position.set(0, p.r + 1.25, 0);
-    grp.add(lbl);
-    if (p.key === 'Saturn') {
-      for (const [ri, ro, op] of [[1.45, 1.78, 0.55], [1.84, 2.16, 0.42], [2.24, 2.42, 0.24]]) {
+    mesh.userData.bodyKey = def.key;
+    tilt.add(mesh);
+    // 土星环（三带）/ 天王星薄环
+    if (def.key === 'Saturn') {
+      for (const [ri, ro, op] of [[1.35, 1.72, 0.55], [1.8, 2.14, 0.42], [2.22, 2.42, 0.22]]) {
         const ring = new THREE.Mesh(
-          new THREE.RingGeometry(p.r * ri, p.r * ro, 72),
+          new THREE.RingGeometry(ri, ro, 80),
           new THREE.MeshBasicMaterial({ color: 0xd9c69b, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false })
         );
-        ring.rotation.x = -Math.PI / 2 + 0.24;
-        ring.rotation.z = 0.12;
-        grp.add(ring);
+        ring.rotation.x = Math.PI / 2;
+        tilt.add(ring);
       }
     }
-    grp.userData.spin = 0.8 + idx * 0.12;
+    if (def.key === 'Uranus') {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(1.7, 1.86, 64),
+        new THREE.MeshBasicMaterial({ color: 0xbfe9ef, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false })
+      );
+      ring.rotation.x = Math.PI / 2;
+      tilt.add(ring);
+    }
+    // 轴倾角：倾斜自转轴（视觉上用 z 轴倾斜表示）
+    tilt.rotation.z = def.tiltDeg * RAD;
+    vis.add(tilt);
+    // 大气辉光
+    if (def.glow > 0) {
+      const gp = glowTexture(false);
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: gp, color: def.glowColor || 0xbfe4ff, transparent: true,
+        blending: THREE.AdditiveBlending, depthWrite: false, opacity: def.glow * 0.55
+      }));
+      halo.scale.set(3.4, 3.4, 1);
+      vis.add(halo);
+    }
+    grp.add(vis);
+    const lbl = labelSprite(def.name, 20, def.key === 'Pluto' ? 0.56 : 0.62, '#d4e4f0');
+    grp.add(lbl);
+    // 卫星
+    const moons = [];
+    for (const md of (MOONS[def.key] || [])) {
+      const m = new THREE.Mesh(
+        new THREE.SphereGeometry(1, 14, 10),
+        new THREE.MeshStandardMaterial({ color: md.color, roughness: 1, metalness: 0 })
+      );
+      const mLabel = labelSprite(md.name, 13, 0.4, '#b9cad8');
+      grp.add(m); grp.add(mLabel);
+      moons.push({ def: md, mesh: m, label: mLabel, angle0: 0.7 + idx * 1.31 + moons.length * 1.93, radius: 0.1, orbitR: 1 });
+    }
     scene.add(grp);
-    bodies.push({ def: p, group: grp, mesh });
+    bodies.push({ def, group: grp, vis, tilt, mesh, label: lbl, moons, radius: def.rComp });
+    pickables.push(mesh);
   });
+  sunMesh.userData.bodyKey = 'Sun';
+  pickables.push(sunMesh);
 
-  // 月球
-  const moon = new THREE.Mesh(
-    new THREE.SphereGeometry(0.13, 18, 14),
-    new THREE.MeshStandardMaterial({ map: planetTexture('moon'), roughness: 1, metalness: 0 })
-  );
-  scene.add(moon);
-  const moonLabel = labelSprite('月', 19, 0.55, '#dbe6ef');
-  scene.add(moonLabel);
+  // 哈雷彗星：核 + 背日彗尾（两层锥）+ 轨道线
+  const cometGrp = new THREE.Group();
+  const cometDot = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture(true), color: 0xdff3ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.95
+  }));
+  cometDot.scale.set(1.5, 1.5, 1);
+  cometGrp.add(cometDot);
+  const tailGeo = new THREE.ConeGeometry(0.5, 1, 12, 1, true);
+  tailGeo.translate(0, -0.5, 0); // 顶点在原点，底沿 -y 方向展开
+  const tailMat = new THREE.MeshBasicMaterial({
+    color: 0x9fd6ff, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending,
+    depthWrite: false, side: THREE.DoubleSide
+  });
+  const cometTail = new THREE.Mesh(tailGeo, tailMat);
+  const cometTail2 = new THREE.Mesh(tailGeo, tailMat.clone());
+  cometTail2.material.opacity = 0.12;
+  cometGrp.add(cometTail); cometGrp.add(cometTail2);
+  const cometLabel = labelSprite('哈雷彗星', 15, 0.46, '#a9d8f5');
+  cometGrp.add(cometLabel);
+  scene.add(cometGrp);
+  const comet = { group: cometGrp, dot: cometDot, tail: cometTail, tail2: cometTail2, label: cometLabel, orbitLine: null, rAU: null };
 
-  return { canvas, renderer, scene, camera, bodies, moon, moonLabel, last: null };
+  const v = {
+    canvas, renderer, scene, camera, bodies, pickables, sunGrp, sunMesh, sunLight, sunLabel, glowA, glowB,
+    orbits, belt, kuiper, comet, mode: 'compressed', focusKey: null, focusData: null, last: null
+  };
+  return v;
 }
 
-function updateSolar(v, simDate) {
+function applySolarMode(v, mode) {
+  if (!SOLAR_SCALE_MODES[mode]) mode = 'compressed';
+  const S = SOLAR_SCALE_MODES[mode];
+  v.mode = mode;
+  // 太阳
+  v.sunMesh.scale.setScalar(S.sunR);
+  v.glowA.scale.set(S.sunR * 6.6, S.sunR * 6.6, 1);
+  v.glowB.scale.set(S.sunR * 15.4, S.sunR * 15.4, 1);
+  v.sunLabel.position.set(0, -S.sunR * 1.6 - 0.6, 0);
+  // 行星与卫星
+  for (const b of v.bodies) {
+    const r = mode === 'true' ? b.def.rTrue : b.def.rComp;
+    b.radius = r;
+    b.vis.scale.setScalar(r);
+    b.label.position.set(0, r + (mode === 'true' ? 0.26 : 0.62), 0);
+    for (const m of b.moons) {
+      m.radius = Math.max(0.02, r * m.def.r);
+      m.orbitR = r * m.def.factor;
+      m.mesh.scale.setScalar(m.radius);
+    }
+  }
+  buildSolarOrbits(v, mode);
+  scaleBelt(v.belt, mode);
+  scaleBelt(v.kuiper, mode);
+  if (v.rig) {
+    v.rig.minDist = S.minDist;
+    v.rig.maxDist = S.maxDist;
+    if (!v.focusKey) v.rig.tDist = S.defaultDist;
+  }
+  const btn = el('solarScaleToggle');
+  if (btn) btn.textContent = `比例：${S.label} ⇄`;
+  const hint = el('solarScaleHint');
+  if (hint) {
+    hint.textContent = mode === 'true'
+      ? '真实相对距离：1 AU = 1.5 单位（内行星贴近太阳、外行星与柯伊伯带极远——太阳系其实很空）；滚轮可拉近查看。'
+      : '压缩示意：轨道半径按幂律压紧（近距疏、远距密），便于同屏看全；切到「真实相对距离」可感受真实尺度。';
+  }
+}
+
+function updateSolarFocusDOM(v) {
+  const card = el('solarFocusCard');
+  if (!card) return;
+  const key = v.focusKey;
+  if (!key) { card.hidden = true; return; }
+  card.hidden = false;
+  let html = '';
+  if (key === 'Sun') {
+    html += `<div class="focus-title">太阳 <small>恒星 · 太阳系中心</small></div>`
+      + `<div class="focus-grid">`
+      + `<span>直径</span><b>约 1,392,700 km（109 个地球）</b>`
+      + `<span>质量占比</span><b>约 99.86%</b>`
+      + `<span>表面温度</span><b>约 5,500 °C（核心约 1500 万 °C）</b>`
+      + `<span>自转周期</span><b>约 25.4 天（赤道）</b>`
+      + `<span>此刻日地距离</span><b>${v.last ? v.last.rAU.toFixed(3) + ' AU' : '—'}</b>`
+      + `</div>`;
+  } else {
+    const b = v.bodies.find(x => x.def.key === key);
+    if (!b) { card.hidden = true; return; }
+    const f = bodyFacts(b.def);
+    const d = v.focusData || {};
+    html += `<div class="focus-title">${b.def.name} <small>${f.type}</small></div>`
+      + `<div class="focus-grid">`
+      + `<span>直径</span><b>${f.diameter}</b>`
+      + `<span>公转周期</span><b>${f.period}</b>`
+      + `<span>自转周期</span><b>${f.rot}</b>`
+      + `<span>自转轴倾角</span><b>${f.tilt}</b>`
+      + `<span>已确认卫星</span><b>${f.moons}</b>`
+      + `<span>此刻日心距</span><b>${d.rAU != null ? d.rAU.toFixed(3) + ' AU（约 ' + Math.round(d.rAU * AU_KM / 1e4).toLocaleString('zh-CN') + ' 万 km）' : '—'}</b>`
+      + `<span>此刻日心黄经</span><b>${d.lon != null ? d.lon.toFixed(1) + '°' : '—'}</b>`
+      + `</div>`;
+  }
+  card.innerHTML = html;
+  if (immersiveKey === 'solar') {
+    const t = el('immersiveTitle');
+    if (t) t.textContent = `③ 太阳系级别 · 聚焦 ${key === 'Sun' ? '太阳' : (v.bodies.find(x => x.def.key === key)?.def.name || key)}`;
+  }
+}
+
+function setSolarFocus(v, key) {
+  if (key !== 'Sun' && !v.bodies.some(b => b.def.key === key)) return;
+  const S = SOLAR_SCALE_MODES[v.mode];
+  v.focusKey = key;
+  st.solarFocusKey = key;
+  const rig = v.rig;
+  if (rig) {
+    const target = key === 'Sun' ? new THREE.Vector3(0, 0, 0) : v.bodies.find(b => b.def.key === key).group.position.clone();
+    rig.target = target;
+    rig.tDist = key === 'Sun'
+      ? Math.max(S.minDist * 1.6, S.sunR * 6)
+      : Math.max(S.minDist * 1.15, (key ? v.bodies.find(b => b.def.key === key).radius : 0.3) * (v.mode === 'true' ? 14 : 7));
+  }
+  const resetBtn = el('solarFocusReset');
+  if (resetBtn) resetBtn.hidden = false;
+  const immReset = el('immersiveFocusReset');
+  if (immReset) immReset.hidden = false;
+  updateSolarFocusDOM(v);
+}
+
+function clearSolarFocus(v) {
+  v.focusKey = null;
+  st.solarFocusKey = null;
+  v.focusData = null;
+  if (v.rig) {
+    v.rig.target = new THREE.Vector3(0, 0, 0);
+    v.rig.tDist = SOLAR_SCALE_MODES[v.mode].defaultDist;
+    v.rig.tEl = v.rig.def.el;
+    v.rig.az = v.rig.tAz = v.rig.def.az;
+  }
+  const resetBtn = el('solarFocusReset');
+  if (resetBtn) resetBtn.hidden = true;
+  const immReset = el('immersiveFocusReset');
+  if (immReset) immReset.hidden = true;
+  const card = el('solarFocusCard');
+  if (card) card.hidden = true;
+  if (immersiveKey === 'solar') {
+    const t = el('immersiveTitle');
+    if (t) t.textContent = IMMERSIVE_TITLES.solar;
+  }
+}
+
+function toggleSolarMode() {
+  const v = st.views && st.views.solar;
+  if (!v) return;
+  const next = v.mode === 'compressed' ? 'true' : 'compressed';
+  if (v.focusKey) clearSolarFocus(v);
+  applySolarMode(v, next);
+  if (v.rig) v.rig.tDist = SOLAR_SCALE_MODES[next].defaultDist;
+}
+
+function pickSolarAt(v, clientX, clientY) {
+  const rect = v.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(ndc, v.camera);
+  const hits = ray.intersectObjects(v.pickables, false);
+  if (!hits.length) return null;
+  const key = hits[0].object.userData.bodyKey;
+  if (key) setSolarFocus(v, key);
+  return key;
+}
+
+function bindSolarPick(v) {
+  const c = v.canvas;
+  let downX = 0, downY = 0, downT = 0, moved = false, pickTimer = 0;
+  c.addEventListener('pointerdown', e => {
+    downX = e.clientX; downY = e.clientY; downT = performance.now(); moved = false;
+  });
+  c.addEventListener('pointermove', e => {
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) moved = true;
+  });
+  c.addEventListener('pointerup', e => {
+    if (moved || performance.now() - downT > 700) return;
+    const cx = e.clientX, cy = e.clientY;
+    clearTimeout(pickTimer);
+    // 延迟判定，避免双击（重置视角）时误触聚焦
+    pickTimer = setTimeout(() => pickSolarAt(v, cx, cy), 230);
+  });
+  c.addEventListener('dblclick', () => clearTimeout(pickTimer));
+}
+
+function updateSolar(v, simDate, mode) {
   const A = astro();
   if (!A || !A.HelioVector || !A.Rotation_EQJ_ECL) return null;
+  const S = SOLAR_SCALE_MODES[mode] || SOLAR_SCALE_MODES.compressed;
+  const ms = simDate.getTime();
+  const days = ms / DAY_MS;
   try {
     const rot = A.Rotation_EQJ_ECL();
-    let earthPos = null, rAU = null;
+    let earthPos = null, rAU = null, earthLon = 0;
+    const data = {};
     for (const b of v.bodies) {
-      const vec = A.RotateVector(rot, A.HelioVector(A.Body[b.def.key], simDate));
+      const hv = A.HelioVector(A.Body[b.def.key], simDate);
+      const vec = A.RotateVector(rot, hv);
       const len = Math.hypot(vec.x, vec.y, vec.z) || 1;
-      const r = b.def.orbit;
+      const r = S.rAU(len);
       // 黄道坐标 (x,y,z) → 场景 (x, z, y)：黄道面落在 XZ 平面
       b.group.position.set(vec.x / len * r, vec.z / len * r, vec.y / len * r);
-      b.mesh.rotation.y = (simDate.getTime() / DAY_MS) * b.group.userData.spin % TAU;
-      if (b.def.key === 'Earth') { earthPos = b.group.position; rAU = len; }
+      // 自转（真实自转周期，负值逆行）
+      b.mesh.rotation.y = TAU * ((days / b.def.rotDays) % 1);
+      // 卫星（网格与标签均为行星组的子对象，位置为相对母行星的局部坐标）
+      for (const m of b.moons) {
+        let lx, ly, lz;
+        if (b.def.key === 'Earth') {
+          const gm = A.EclipticGeoMoon(simDate);
+          const lat = (gm.lat || 0) * RAD, lon = gm.lon * RAD;
+          lx = Math.cos(lat) * Math.cos(lon) * m.orbitR;
+          ly = Math.sin(lat) * m.orbitR;
+          lz = Math.cos(lat) * Math.sin(lon) * m.orbitR;
+        } else {
+          const ang = m.angle0 + TAU * ((ms / DAY_MS) / m.def.periodDays);
+          lx = Math.cos(ang) * m.orbitR;
+          ly = 0;
+          lz = Math.sin(ang) * m.orbitR;
+        }
+        m.mesh.position.set(lx, ly, lz);
+        m.label.position.set(lx, ly + m.radius + (mode === 'true' ? 0.12 : 0.3), lz);
+      }
+      const lonDeg = ((Math.atan2(vec.y, vec.x) / RAD) + 360) % 360;
+      data[b.def.key] = { rAU: len, lon: lonDeg };
+      if (b.def.key === 'Earth') { earthPos = b.group.position; rAU = len; earthLon = lonDeg; }
     }
-    const gm = A.EclipticGeoMoon(simDate);
-    const lat = (gm.lat || 0) * RAD, lon = gm.lon * RAD;
-    const dir = new THREE.Vector3(Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon));
-    if (earthPos) {
-      const mp = earthPos.clone().addScaledVector(dir, 1.8);
-      v.moon.position.copy(mp);
-      v.moonLabel.position.copy(mp).add(new THREE.Vector3(0, 0.62, 0));
+    // 带旋转（示意：按各自平均轨道周期）
+    v.belt.rotation.y = TAU * (days / (365.256 * Math.pow(2.7, 1.5)));
+    v.kuiper.rotation.y = TAU * (days / (365.256 * Math.pow(40, 1.5)));
+    // 哈雷彗星：开普勒椭圆（逆行、倾角 162°）+ 背日彗尾
+    const cAU = cometPositionAU(ms);
+    const cs = toScene(cAU, mode);
+    v.comet.group.position.set(cs.x, cs.y, cs.z);
+    v.comet.rAU = cAU.r;
+    v.comet.label.position.set(0, mode === 'true' ? 0.5 : 1.3, 0);
+    const out = new THREE.Vector3(cs.x, cs.y, cs.z);
+    if (out.lengthSq() > 1e-6) {
+      out.normalize();
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), out);
+      const baseLen = mode === 'true' ? 0.9 : 2.6;
+      const len = baseLen + (mode === 'true' ? 0.6 : 1.8) / Math.max(0.7, cAU.r);
+      const w = mode === 'true' ? 0.16 : 0.55;
+      v.comet.tail.quaternion.copy(q); v.comet.tail2.quaternion.copy(q);
+      v.comet.tail.scale.set(w, len, w);
+      v.comet.tail2.scale.set(w * 1.9, len * 0.72, w * 1.9);
+      v.comet.dot.scale.setScalar(mode === 'true' ? 0.6 : 1.5);
     }
+    // 标签按屏幕占比自适应（最近一帧相机位置）
+    const cam = v.camera.position;
+    fitLabel(v.sunLabel, cam.length(), 0.038);
+    fitLabel(v.comet.label, cam.distanceTo(v.comet.group.position), 0.026);
+    for (const b of v.bodies) {
+      const dB = cam.distanceTo(b.group.position);
+      fitLabel(b.label, dB, 0.034);
+      for (const m of b.moons) {
+        fitLabel(m.label, dB, 0.025);
+        m.label.visible = dB < 50; // 远景下隐藏卫星标签，避免拥挤；拉近后显示
+      }
+    }
+    v.focusData = v.focusKey && v.focusKey !== 'Sun' ? data[v.focusKey] : null;
     const pa = A.MoonPhase(simDate);
-    const info = { rAU, distKm: rAU * AU_KM, phaseAngle: pa, illum: (1 - Math.cos(pa * RAD)) / 2 };
+    const info = { rAU, distKm: rAU * AU_KM, phaseAngle: pa, illum: (1 - Math.cos(pa * RAD)) / 2, lon: earthLon, planets: data, comet: cAU };
     v.last = info;
     return info;
   } catch (err) {
@@ -778,6 +1152,7 @@ const st = {
   lastTextAt: 0,
   rafId: 0,
   views: null,
+  solarFocusKey: null,
   debug: {}
 };
 
@@ -800,8 +1175,16 @@ function init() {
   }
   makeRig(st.views.universe, { minDist: 8, maxDist: 170, minEl: -1.4, maxEl: 1.4 });
   makeRig(st.views.galaxy, { minDist: 11, maxDist: 130, minEl: -1.4, maxEl: 1.4 });
-  makeRig(st.views.solar, { minDist: 6, maxDist: 150, minEl: -1.45, maxEl: 1.45 });
+  makeRig(st.views.solar, { minDist: 6, maxDist: 260, minEl: -1.45, maxEl: 1.45 });
   for (const v of Object.values(st.views)) bindControls(v);
+  bindSolarPick(st.views.solar);
+  applySolarMode(st.views.solar, 'compressed');
+  const scaleBtn = el('solarScaleToggle');
+  if (scaleBtn) scaleBtn.addEventListener('click', () => toggleSolarMode());
+  const focusResetBtn = el('solarFocusReset');
+  if (focusResetBtn) focusResetBtn.addEventListener('click', () => clearSolarFocus(st.views.solar));
+  const immFocusResetBtn = el('immersiveFocusReset');
+  if (immFocusResetBtn) immFocusResetBtn.addEventListener('click', () => clearSolarFocus(st.views.solar));
 
   document.querySelectorAll('[data-scale-enter]').forEach(btn => {
     btn.addEventListener('click', () => enterImmersive(btn.dataset.scaleEnter));
@@ -836,8 +1219,12 @@ function updateText(simDate, g) {
     const name = pa < 15 || pa > 345 ? '朔（新月）'
       : (Math.abs(pa - 180) < 15 ? '望（满月）' : (pa < 180 ? '盈' : '亏'));
     const ds = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(simDate);
-    sRead.textContent = `推演时刻 ${ds} · 日地距离 ${g.rAU.toFixed(3)} AU（约 ${Math.round(g.distKm).toLocaleString('zh-CN')} km）· 月相 ${name} ${(g.illum * 100).toFixed(0)}% · 七政按真实黄经`;
+    const vsT = st.views && st.views.solar;
+    const modeLabel = vsT ? (SOLAR_SCALE_MODES[vsT.mode] || {}).label : '';
+    sRead.textContent = `推演时刻 ${ds} · 日地距离 ${g.rAU.toFixed(3)} AU（约 ${Math.round(g.distKm).toLocaleString('zh-CN')} km）· 月相 ${name} ${(g.illum * 100).toFixed(0)}% · 太阳系：八大行星 + 冥王星按真实黄经（${modeLabel}）`;
   }
+  const vsLive = st.views && st.views.solar;
+  if (vsLive && vsLive.focusKey) updateSolarFocusDOM(vsLive);
   const clk = el('scaleClock');
   if (clk) {
     clk.textContent = st.paused
@@ -875,8 +1262,15 @@ function drawAll(now) {
   const simDate = new Date(simMs);
   const vs = v.solar;
   resizeView(vs);
+  const g = updateSolar(vs, simDate, vs.mode);
+  if (vs.focusKey) {
+    if (vs.focusKey === 'Sun') vs.rig.target.set(0, 0, 0);
+    else {
+      const fb = vs.bodies.find(b => b.def.key === vs.focusKey);
+      if (fb) vs.rig.target.copy(fb.group.position);
+    }
+  }
   applyRig(vs);
-  const g = updateSolar(vs, simDate);
   vs.renderer.render(vs.scene, vs.camera);
 
   if (now - st.lastTextAt > 250) {
@@ -887,9 +1281,18 @@ function drawAll(now) {
     galaxyAngle: vg.galaxy.rotation.y,
     universePhase: pU,
     solarSimMs: simMs,
+    solarMode: vs.mode,
+    solarFocus: vs.focusKey,
+    cometR: vs.comet ? vs.comet.rAU : null,
+    moons: vs.bodies.reduce((n, b) => n + b.moons.length, 0),
+    belts: {
+      asteroids: vs.belt.geometry.attributes.position.count,
+      kuiper: vs.kuiper.geometry.attributes.position.count
+    },
     planets: vs.bodies.map(b => ({
       name: b.def.name,
-      pos: [+b.group.position.x.toFixed(3), +b.group.position.y.toFixed(3), +b.group.position.z.toFixed(3)]
+      pos: [+b.group.position.x.toFixed(3), +b.group.position.y.toFixed(3), +b.group.position.z.toFixed(3)],
+      rAU: g && g.planets && g.planets[b.def.key] ? +g.planets[b.def.key].rAU.toFixed(4) : null
     }))
   };
 }
@@ -961,9 +1364,34 @@ if (typeof window !== 'undefined') {
           az: +v.rig.az.toFixed(3), el: +v.rig.el.toFixed(3), dist: +v.rig.dist.toFixed(2),
           tDist: +v.rig.tDist.toFixed(2),
           defAz: +v.rig.def.az.toFixed(3), defEl: +v.rig.def.el.toFixed(3), defDist: +v.rig.def.dist.toFixed(2),
+          target: v.rig.target ? [+v.rig.target.x.toFixed(2), +v.rig.target.y.toFixed(2), +v.rig.target.z.toFixed(2)] : [0, 0, 0],
           minDist: v.rig.minDist, maxDist: v.rig.maxDist
         } : null])) : null,
+        solarMode: st.views && st.views.solar ? st.views.solar.mode : null,
+        solarFocus: st.views && st.views.solar ? st.views.solar.focusKey : null,
+        moons: st.debug.moons || 0,
+        belts: st.debug.belts || null,
+        cometR: st.debug.cometR != null ? st.debug.cometR : null,
         immersive: immersiveKey
+      };
+    },
+    // 供 E2E：把太阳系天体投影为屏幕坐标，便于模拟真实点击
+    project(key) {
+      const v = st.views && st.views.solar;
+      if (!v) return null;
+      let p;
+      if (key === 'Sun') p = new THREE.Vector3(0, 0, 0);
+      else {
+        const b = v.bodies.find(x => x.def.key === key);
+        if (!b) return null;
+        p = b.group.position.clone();
+      }
+      p.project(v.camera);
+      const rect = v.canvas.getBoundingClientRect();
+      return {
+        x: rect.left + (p.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-p.y * 0.5 + 0.5) * rect.height,
+        w: rect.width, h: rect.height
       };
     }
   };

@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 
-// V2.0.4 宇宙尺度层：三尺度真实视角（WebGL / Three.js）
+// V2.1.0 宇宙尺度层：三尺度真实视角（WebGL / Three.js）
 // ① 宇宙级别：三维星系深场 ② 银河系级别：三维旋臂星系 + 太阳绕银心 ③ 太阳系级别：三维七政 + 地球（真实历表）
 // 跟随全局时间起步并随现实时钟持续运转；暂停全局时间则推演冻结。
 const browser = await chromium.launch({
@@ -27,7 +27,7 @@ await page.addInitScript(() => {
   });
 });
 await page.goto('http://127.0.0.1:8080/', { waitUntil: 'domcontentloaded' });
-await page.waitForFunction(() => window.__UC_LOADED_VERSION === '2.0.4', { timeout: 30000 });
+await page.waitForFunction(() => window.__UC_LOADED_VERSION === '2.1.0', { timeout: 30000 });
 await page.waitForFunction(() => !!window.__stel, { timeout: 40000 });
 await page.waitForTimeout(800);
 
@@ -79,12 +79,20 @@ check('宇宙级三维深场并标注示意',
   /三维星系深场/.test(a.uRead) && /138 亿年/.test(a.uRead) && /示意/.test(a.uRead), a.uRead.slice(0, 60));
 check('银河系级标注三维银河与模型参数',
   /8\.0 kpc/.test(a.gRead) && /220 km\/s/.test(a.gRead) && /模型参数/.test(a.gRead), a.gRead.slice(0, 70));
-check('太阳系级三维七政（日月五星）+ 地球并标注真实历表',
-  a.snapshot && a.snapshot.planets.map(p => p.name).join('|') === '水星|金星|地球|火星|木星|土星'
-  && /日地距离/.test(a.sRead) && /月相/.test(a.sRead) && /七政按真实黄经/.test(a.sRead), a.sRead.slice(0, 92));
+check('太阳系级为完整太阳系（八大行星 + 冥王星）并标注真实历表',
+  a.snapshot && a.snapshot.planets.map(p => p.name).join('|') === '水星|金星|地球|火星|木星|土星|天王星|海王星|冥王星'
+  && /日地距离/.test(a.sRead) && /月相/.test(a.sRead) && /真实黄经/.test(a.sRead), a.sRead.slice(0, 96));
 const earthPos = a.snapshot && a.snapshot.planets.find(p => p.name === '地球');
 const earthR = earthPos ? Math.hypot(...earthPos.pos) : 0;
-check('七政位置为三维空间坐标（地球轨道半径正常）', earthR > 10 && earthR < 12, `r=${earthR.toFixed(2)}`);
+check('行星位置为三维空间坐标（地球轨道半径正常）', earthR > 8 && earthR < 10.5, `r=${earthR.toFixed(2)}`);
+check('完整太阳系含主要卫星、小行星带、柯伊伯带与哈雷彗星',
+  a.snapshot.moons >= 12 && a.snapshot.belts && a.snapshot.belts.asteroids >= 1000 && a.snapshot.belts.kuiper >= 1000
+  && a.snapshot.cometR != null && a.snapshot.cometR > 0,
+  `moons=${a.snapshot.moons} asteroids=${a.snapshot.belts.asteroids} kuiper=${a.snapshot.belts.kuiper} cometR=${Number(a.snapshot.cometR).toFixed(2)}`);
+check('真实历表校验：太阳系数值与真实日心距离一致',
+  (() => { const p = a.snapshot.planets; const e = p.find(x => x.name === '地球'); const n = p.find(x => x.name === '海王星'); const j = p.find(x => x.name === '木星');
+    return e.rAU > 0.95 && e.rAU < 1.02 && j.rAU > 4.9 && j.rAU < 5.6 && n.rAU > 29 && n.rAU < 31; })(),
+  a.snapshot.planets.map(p => `${p.name}:${p.rAU}`).join(' '));
 check('界面标注各尺度示意加速',
   /推演进行中/.test(a.clock) && /10 天/.test(a.clock) && /百万年/.test(a.clock) && /亿年/.test(a.clock), a.clock);
 check('说明区分真实历表与模型示意、尺寸非等比',
@@ -238,6 +246,83 @@ const back = await page.evaluate(() => ({
   immersive: window.__cosmicScales.snapshot().immersive
 }));
 check('Esc 退出沉浸并回到卡片', back.hidden && back.backInCard && back.immersive === null, JSON.stringify(back));
+
+console.log('\n=== 完整太阳系：比例切换（压缩示意 / 真实相对距离）===');
+await page.locator('#scaleSolarCanvas').scrollIntoViewIfNeeded();
+await page.waitForTimeout(250);
+const base = await snap();
+check('默认压缩示意：读数列出完整太阳系与比例档',
+  base.snapshot.solarMode === 'compressed' && /压缩示意/.test(base.sRead) && /八大行星/.test(base.sRead), base.sRead.slice(-30));
+await page.click('#solarScaleToggle');
+await page.waitForTimeout(800);
+const trueS = await snap();
+const earthTrue = trueS.snapshot.planets.find(p => p.name === '地球');
+const earthTrueR = Math.hypot(...earthTrue.pos);
+const earthExpect = earthTrue.rAU * 1.5;
+const neptuneTrue = trueS.snapshot.planets.find(p => p.name === '海王星');
+const neptuneTrueR = Math.hypot(...neptuneTrue.pos);
+check('切到真实相对距离档（1 AU = 1.5 单位）',
+  trueS.snapshot.solarMode === 'true' && /真实相对距离/.test(trueS.sRead)
+  && Math.abs(earthTrueR - earthExpect) < 0.08 && Math.abs(neptuneTrueR - neptuneTrue.rAU * 1.5) < 0.5,
+  `地球 r=${earthTrueR.toFixed(2)} / 期望 ${earthExpect.toFixed(2)}；海王星 r=${neptuneTrueR.toFixed(2)}`);
+check('真实距离档行星间距显著拉开（海王星比地球远约 30 倍）',
+  neptuneTrueR / earthTrueR > 20, `${(neptuneTrueR / earthTrueR).toFixed(1)} 倍`);
+check('比例按钮与说明文案同步', /真实相对距离/.test(await page.locator('#solarScaleToggle').textContent())
+  && /1 AU = 1\.5/.test(await page.locator('#solarScaleHint').textContent()), '');
+await page.click('#solarScaleToggle');
+await page.waitForTimeout(800);
+const backS = await snap();
+check('可切回压缩示意', backS.snapshot.solarMode === 'compressed' && /压缩示意/.test(await page.locator('#solarScaleToggle').textContent()), backS.snapshot.solarMode);
+
+console.log('\n=== 完整太阳系：点击行星聚焦并显示真实数据 ===');
+// 先把太阳系视角重置为默认机位，再点击木星
+const sb2 = await page.locator('#scaleSolarCanvas').boundingBox();
+await page.mouse.dblclick(sb2.x + sb2.width / 2, sb2.y + sb2.height / 2);
+await page.waitForTimeout(500);
+const jp = await page.evaluate(() => window.__cosmicScales.project('Jupiter'));
+await page.mouse.click(jp.x, jp.y);
+await page.waitForTimeout(700);
+const f1 = await page.evaluate(() => ({
+  focus: window.__cosmicScales.snapshot().solarFocus,
+  cardHidden: document.getElementById('solarFocusCard').hidden,
+  card: document.getElementById('solarFocusCard').textContent,
+  resetHidden: document.getElementById('solarFocusReset').hidden,
+  rig: window.__cosmicScales.snapshot().rigs.solar,
+  jupiter: window.__cosmicScales.snapshot().planets.find(p => p.name === '木星')
+}));
+check('点击木星即聚焦跟随', f1.focus === 'Jupiter' && f1.cardHidden === false && f1.resetHidden === false, String(f1.focus));
+check('聚焦信息卡含木星真实数据（直径/公转/自转/轴倾角/卫星数/当前日心距）',
+  /木星/.test(f1.card) && /139,822 km/.test(f1.card) && /11\.86 年/.test(f1.card) && /9\.9 小时/.test(f1.card)
+  && /3\.13°/.test(f1.card) && /95/.test(f1.card) && /日心距\s*\d+\.\d+\s*AU/.test(f1.card),
+  f1.card.slice(0, 80));
+check('聚焦后镜头拉近并跟踪该行星',
+  f1.rig.tDist < 15 && f1.rig.dist < 45 && f1.rig.target
+  && Math.hypot(f1.rig.target[0] - f1.jupiter.pos[0], f1.rig.target[1] - f1.jupiter.pos[1], f1.rig.target[2] - f1.jupiter.pos[2]) < 1.2,
+  `tDist=${f1.rig.tDist} dist=${f1.rig.dist} target=${JSON.stringify(f1.rig.target)}`);
+check('数据卡日心距与真实历表一致', Math.abs(parseFloat((f1.card.match(/日心距\s*([\d.]+)\s*AU/) || [])[1]) - f1.jupiter.rAU) < 0.01, `card=${(f1.card.match(/日心距\s*([\d.]+)/) || [])[1]} rAU=${f1.jupiter.rAU}`);
+// 点击「返回全景」
+await page.click('#solarFocusReset');
+await page.waitForTimeout(500);
+const f2 = await page.evaluate(() => ({
+  focus: window.__cosmicScales.snapshot().solarFocus,
+  cardHidden: document.getElementById('solarFocusCard').hidden,
+  resetHidden: document.getElementById('solarFocusReset').hidden,
+  rig: window.__cosmicScales.snapshot().rigs.solar
+}));
+check('「返回全景」退出聚焦并恢复全景机位',
+  f2.focus === null && f2.cardHidden === true && f2.resetHidden === true && Math.abs(f2.rig.tDist - f2.rig.defDist) < 0.5,
+  `tDist=${f2.rig.tDist} def=${f2.rig.defDist}`);
+// 点击太阳聚焦
+const sp = await page.evaluate(() => window.__cosmicScales.project('Sun'));
+await page.mouse.click(sp.x, sp.y);
+await page.waitForTimeout(600);
+const f3 = await page.evaluate(() => ({
+  focus: window.__cosmicScales.snapshot().solarFocus,
+  card: document.getElementById('solarFocusCard').textContent
+}));
+check('点击太阳聚焦并显示太阳数据', f3.focus === 'Sun' && /太阳/.test(f3.card) && /1,392,700 km/.test(f3.card), f3.card.slice(0, 40));
+await page.click('#solarFocusReset');
+await page.waitForTimeout(400);
 
 check('无 JS 错误', errors.length === 0, String(errors.length));
 await browser.close();

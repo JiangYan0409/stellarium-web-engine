@@ -13,7 +13,7 @@ const errors = [];
 page.on('pageerror', e => errors.push(String(e)));
 
 await page.goto('http://127.0.0.1:8080/', { waitUntil: 'domcontentloaded' });
-await page.waitForFunction(() => window.__UC_LOADED_VERSION === '2.0.4', { timeout: 30000 });
+await page.waitForFunction(() => window.__UC_LOADED_VERSION === '2.1.0', { timeout: 30000 });
 await page.waitForTimeout(700);
 await page.selectOption('#placePreset', '39.9042,116.4074,43,Beijing');
 await page.waitForTimeout(600);
